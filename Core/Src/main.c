@@ -638,18 +638,18 @@ int main(void)
 		  if(ESC_3_Pulse > 2000) ESC_3_Pulse = 2000;
 		  if(ESC_4_Pulse > 2000) ESC_4_Pulse = 2000;
 
-	//
-		 // Com_Voltage = Com_Voltage * 0.8 + Read_voltage() * 0.2;
-	//
-	//	  if(Com_Voltage < 13 && Com_Voltage > 10){
-	//
-	//		  ESC_1_Pulse += ESC_1_Pulse * (Com_Voltage * 0.08f);
-	//		  ESC_2_Pulse += ESC_2_Pulse * (Com_Voltage * 0.08f);
-	//		  ESC_3_Pulse += ESC_3_Pulse * (Com_Voltage * 0.08f);
-	//		  ESC_4_Pulse += ESC_4_Pulse * (Com_Voltage * 0.08f);
-	//	  }
-	//
-		//  if(Com_Voltage < 4) Set_LED_Colour(RED);
+
+		  Com_Voltage = Com_Voltage * 0.8 + Read_voltage() * 0.2;
+
+		  if(Com_Voltage < 13 && Com_Voltage > 10){
+
+			  ESC_1_Pulse += ESC_1_Pulse * (Com_Voltage * 0.08f);
+			  ESC_2_Pulse += ESC_2_Pulse * (Com_Voltage * 0.08f);
+			  ESC_3_Pulse += ESC_3_Pulse * (Com_Voltage * 0.08f);
+			  ESC_4_Pulse += ESC_4_Pulse * (Com_Voltage * 0.08f);
+		  }
+
+		  if(Com_Voltage < 4) Set_LED_Colour(RED);
 
 		  if(ESC_1_Pulse < 1100) ESC_1_Pulse = 1100;
 		  if(ESC_2_Pulse < 1100) ESC_2_Pulse = 1100;
