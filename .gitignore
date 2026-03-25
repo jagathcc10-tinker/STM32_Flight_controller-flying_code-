@@ -1,0 +1,20 @@
+# Build outputs
+Debug/
+Release/
+build/
+
+# Object/binary files
+*.o
+*.elf
+*.bin
+*.map
+
+# Logs
+*.log
+
+# IDE settings (optional)
+.settings/
+
+# OS files
+.DS_Store
+Thumbs.db

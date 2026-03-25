@@ -1,0 +1,1142 @@
+/* USER CODE BEGIN Header */
+/**
+  ******************************************************************************
+  * @file           : main.c
+  * @brief          : Main program body
+  ******************************************************************************
+  * @attention
+  *
+  * Copyright (c) 2025 STMicroelectronics.
+  * All rights reserved.
+  *
+  * This software is licensed under terms that can be found in the LICENSE file
+  * in the root directory of this software component.
+  * If no LICENSE file comes with this software, it is provided AS-IS.
+  *
+  ******************************************************************************
+  */
+/* USER CODE END Header */
+/* Includes ------------------------------------------------------------------*/
+#include "main.h"
+
+/* Private includes ----------------------------------------------------------*/
+/* USER CODE BEGIN Includes */
+#include <stdio.h> // library for printf function
+#include <stdlib.h>
+#include <math.h> // libraty for complex math functions like trigonometry
+/* USER CODE END Includes */
+
+/* Private typedef -----------------------------------------------------------*/
+/* USER CODE BEGIN PTD */
+
+/* USER CODE END PTD */
+
+/* Private define ------------------------------------------------------------*/
+/* USER CODE BEGIN PD */
+#define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
+#define ICM20948_I2C_ADDRESS        0xEA	//The value of who am i register expected for ICM20948
+#define ICM20948_USER_CONTROL   	0x03	//User control register contains the I2C disable bit
+#define ICM20948_PWR_MGM_1      	0x06	//Power management register 1 contains sleep bit
+#define ICM20948_PWR_MGM_2      	0x07	//Power management register 2 nothing to change
+#define ICM20948_ACC_DATA      		0x2D	//Accelerometer data starting address
+#define ICM20948_GYRO_DATA      	0x33	//Gyroscope data starting address
+#define ICM20948_TEMP_DATA      	0x39	//Temperature data starting address
+#define ICM20948_PLL_CLOCK_ERROR 	0x28	//Contains the error value of the internal clock
+#define ICM20948_GYRO_CONFIG        0x01	//Address to configure the gyro sensitivity and range
+#define ICM20948_ACC_CONFIG         0x14	//Address to configure the accelerometer sensitivity and range
+#define ICM20948_USER_BANK          0x7F	//Register to select the bank to read or write
+
+// ICM20948 definition of bits to be set
+#define ICM20948_I2C_DISABLE		0x10	//value to disable I2C
+#define ICM20948_WAKE				0x01	//value to reset sleep bit
+#define ICM20948_GYRO_500ds 		0x03	//gyro configuration register value to be set for 500ds max range and 65.5 per degree per second
+#define ICM20948_ACC_8g 			0x05	//accelerometer configuration register value to be set for 8g max range and 4096 per g
+#define ICM20948_BANK_0 			0x00	//user bank register value to access bank 0
+#define ICM20948_BANK_1 			0x10	//user bank register value to access bank 1
+#define ICM20948_BANK_2 			0x20	//user bank register value to access bank 2
+#define ICM20948_BANK_3 			0x30	//user bank register value to access bank 3
+
+// SPI read bit to be OR with any byte to be read
+#define ICM20948_READ_BIT           0x80	//7th bit needs to be set in register address to read form that register
+
+#define IBUS_BUFFER_SIZE 64
+
+#define OFF		0
+#define RED		1
+#define GREEN   2
+#define BLUE    4
+#define YELLOW  RED + GREEN
+#define MAGENTA RED + BLUE
+#define CYAN    GREEN + BLUE
+#define WHITE   RED + GREEN + BLUE
+
+
+typedef struct __attribute__((packed)) {
+    uint8_t  header;     // optional sync byte
+    float    data[15];
+    uint8_t  crc;        // optional checksum
+} TxPacket;
+
+/* USER CODE END PD */
+
+/* Private macro -------------------------------------------------------------*/
+/* USER CODE BEGIN PM */
+
+/* USER CODE END PM */
+
+/* Private variables ---------------------------------------------------------*/
+ADC_HandleTypeDef hadc1;
+
+SPI_HandleTypeDef hspi1;
+
+TIM_HandleTypeDef htim2;
+TIM_HandleTypeDef htim3;
+
+UART_HandleTypeDef huart1;
+UART_HandleTypeDef huart2;
+DMA_HandleTypeDef hdma_usart1_rx;
+DMA_HandleTypeDef hdma_usart2_tx;
+
+/* USER CODE BEGIN PV */
+uint8_t Current_Bank;	//variable to store the current bank value
+int32_t GyroX_Cal, GyroY_Cal, GyroZ_Cal;	//variable to store gyroscope calibration data
+uint16_t loop_counter = 0;
+uint8_t toggle = 0;
+uint8_t Start = 0;
+//static uint32_t last = 0;
+
+uint8_t ibus_buffer[IBUS_BUFFER_SIZE];  // Circular buffer for DMA reception
+volatile uint8_t tx_ready = 1;
+
+uint16_t Pitch_channel = 0, Roll_channel = 0, Trottle_channel = 0, Yaw_channel = 0, Channel_5, Channel_6;
+float Pitch_Out, Roll_Out, Yaw_Out;
+uint16_t Trottle_Out;
+float Pitch_Offset = 0, Roll_Offset = 0, Yaw_Offset = 0;
+
+float Pitch_Prv_Offset = 0, Roll_Prv_Offset = 0, Yaw_Prv_Offset = 0;
+int16_t Pitch_Max_Out = 400, Roll_Max_Out = 400, Yaw_Max_Out = 400;
+int16_t Pitch_I_Max = 300, Roll_I_Max = 300, Yaw_I_Max = 200;
+uint16_t ESC_1_Pulse = 0, ESC_2_Pulse = 0, ESC_3_Pulse = 0, ESC_4_Pulse = 0;
+
+float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
+float Roll_P_Out = 0, Roll_I_Out = 0, Roll_D_Out = 0;
+float Yaw_P_Out = 0, Yaw_I_Out = 0, Yaw_D_Out = 0;
+
+float Com_Voltage = 0;
+
+float Pitch_P_GAIN = 1.3, Pitch_I_GAIN = 0.03, Pitch_D_GAIN = 6;
+float Roll_P_GAIN = 1.3, Roll_I_GAIN = 0.03, Roll_D_GAIN = 6;
+float Yaw_P_GAIN = 4, Yaw_I_GAIN = 0.02, Yaw_D_GAIN = 0;
+
+float PID_Pitch_error = 0, PID_Roll_error = 0, PID_Yaw_error = 0;
+float AL_Pitch = 0, AL_Roll = 0;
+
+//float Final_Pitch = 0, Final_Roll = 0;
+float Acc_Pitch = 0, Acc_Roll = 0;	//Pitch and roll data form acc
+float Pitch_angle = 0, Roll_angle = 0; 	// pitch roll and yaw data form gyro
+float Gyro_Pitch_rate = 0, Gyro_Roll_rate = 0, Gyro_Yaw_rate = 0;
+
+
+
+/* USER CODE END PV */
+
+/* Private function prototypes -----------------------------------------------*/
+void SystemClock_Config(void);
+static void MX_GPIO_Init(void);
+static void MX_DMA_Init(void);
+static void MX_ADC1_Init(void);
+static void MX_SPI1_Init(void);
+static void MX_USART1_UART_Init(void);
+static void MX_TIM3_Init(void);
+static void MX_USART2_UART_Init(void);
+static void MX_TIM2_Init(void);
+/* USER CODE BEGIN PFP */
+void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data);	//SPI write function single byte
+void Find_ICM20948(void);	//function to find gyro using who am I
+void ICM20948_Setup(void);	//setup function for ICM20948 to set gyro and acc sensitivity and range
+void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 reads
+void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
+void Get_IMU_Data(void);
+static inline float Read_voltage(void);
+static inline void Set_LED_Colour(uint8_t colour);
+void Check_IMU_Output(void);
+void Check_Receiver_Output(void);
+
+/* USER CODE END PFP */
+
+/* Private user code ---------------------------------------------------------*/
+/* USER CODE BEGIN 0 */
+
+//forwards the printf to uart
+int _write(int file, char *ptr, int len){
+
+    HAL_UART_Transmit(&huart2, (uint8_t*)ptr, len, HAL_MAX_DELAY);
+    return len;
+}
+
+void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data){
+
+	if(Bank != Current_Bank){
+
+		uint8_t Bank_reg = ICM20948_USER_BANK;
+		Current_Bank = Bank;
+
+		GPIOA->BSRR = GPIO_PIN_4 << 16;
+		HAL_SPI_Transmit(&hspi1, &Bank_reg, 1, HAL_MAX_DELAY);
+		HAL_SPI_Transmit(&hspi1, &Current_Bank, 1, HAL_MAX_DELAY);
+		GPIOA->BSRR = GPIO_PIN_4;
+	}
+
+	GPIOA->BSRR = GPIO_PIN_4 << 16;
+	HAL_SPI_Transmit(&hspi1, &Reg, 1, HAL_MAX_DELAY);
+	HAL_SPI_Transmit(&hspi1, &Data, 1, HAL_MAX_DELAY);
+	GPIOA->BSRR = GPIO_PIN_4;
+}
+
+static inline float Read_voltage(void){
+
+	 HAL_ADC_Start(&hadc1);
+	 uint16_t reading = HAL_ADC_GetValue(&hadc1);
+	 float voltage = (float)reading * 0.003153f;
+	 return voltage;
+}
+
+static inline void Set_LED_Colour(uint8_t colour){
+
+	  uint8_t Red = !(1 & colour);
+	  uint8_t Green = !(2 & colour);
+	  uint8_t Blue = !(4 & colour);
+
+	  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, Red);
+	  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, Green);
+	  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, Blue);
+}
+
+void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us){
+    // Clamp pulse width to safe range
+    if (pulse_us < 1000) pulse_us = 1000;
+    if (pulse_us > 2000) pulse_us = 2000;
+
+    // Set the compare register for the specified channel
+    switch (channel)
+    {
+        case 1:
+            __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, pulse_us);
+            break;
+        case 2:
+            __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_4, pulse_us);
+            break;
+        case 3:
+            __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, pulse_us);
+            break;
+        case 4:
+            __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2, pulse_us);
+            break;
+        default:
+            // Invalid channel
+            break;
+    }
+}
+
+void Find_ICM20948(void){
+
+	uint8_t tx_value = ICM20948_WHO_AM_I | ICM20948_READ_BIT;
+	uint8_t rx_value = 0;
+
+	GPIOA->BSRR = GPIO_PIN_4 << 16;
+	HAL_SPI_Transmit(&hspi1, &tx_value, 1, HAL_MAX_DELAY);
+	HAL_SPI_Receive(&hspi1, &rx_value, 1, HAL_MAX_DELAY);
+	GPIOA->BSRR = GPIO_PIN_4;
+
+	if(rx_value == ICM20948_I2C_ADDRESS){
+
+		//Set_LED_Colour(MAGENTA);
+		HAL_Delay(50);
+	}
+	else{
+
+		while(1){
+
+			Set_LED_Colour(MAGENTA);
+			HAL_Delay(500);
+		}
+	}
+
+	HAL_Delay(10);
+}
+
+void ICM20948_Setup(void){
+
+	SPI_Write(ICM20948_BANK_0, ICM20948_PWR_MGM_1, ICM20948_WAKE);
+	HAL_Delay(50);
+	SPI_Write(ICM20948_BANK_0, ICM20948_USER_CONTROL, ICM20948_I2C_DISABLE);
+	SPI_Write(ICM20948_BANK_2, ICM20948_GYRO_CONFIG, ICM20948_GYRO_500ds);
+	SPI_Write(ICM20948_BANK_2, ICM20948_ACC_CONFIG, ICM20948_ACC_8g);
+
+	HAL_Delay(50);
+}
+
+void Gyro_calibration(void){
+
+	uint8_t Bank_reg = ICM20948_USER_BANK;
+	Current_Bank = ICM20948_BANK_0;
+
+	GPIOA->BSRR = GPIO_PIN_4 << 16;
+	HAL_SPI_Transmit(&hspi1, &Bank_reg, 1, HAL_MAX_DELAY);
+	HAL_SPI_Transmit(&hspi1, &Current_Bank, 1, HAL_MAX_DELAY);
+	GPIOA->BSRR = GPIO_PIN_4;
+
+	int16_t GyroX_Raw = 0, GyroY_Raw = 0, GyroZ_Raw = 0;
+	uint16_t Colour_Counter = 1;
+	uint8_t Data_Array[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
+	uint8_t tx_value = ICM20948_GYRO_DATA | ICM20948_READ_BIT; //create a variable with register address and read bit (bit 7) set
+
+	 for(int i = 0; i < 3000; i++){
+
+		 GPIOA->BSRR = GPIO_PIN_4 << 16;
+		 HAL_SPI_Transmit(&hspi1, &tx_value, 1, HAL_MAX_DELAY);
+		 HAL_SPI_Receive(&hspi1, Data_Array, 6, HAL_MAX_DELAY);
+		 GPIOA->BSRR = GPIO_PIN_4;
+
+		 GyroX_Raw = Data_Array[0] << 8 | Data_Array[1];
+		 GyroY_Raw = Data_Array[2] << 8 | Data_Array[3];
+		 GyroZ_Raw = Data_Array[4] << 8 | Data_Array[5];
+
+		 GyroX_Cal += GyroX_Raw;
+		 GyroY_Cal += GyroY_Raw;
+		 GyroZ_Cal += GyroZ_Raw;
+
+		 if(i % 100 == 0){
+
+			 Colour_Counter++;
+			 if(Colour_Counter == 8) Colour_Counter = 1;
+			 Set_LED_Colour(Colour_Counter);
+		 }
+
+		 HAL_Delay(2);
+	 }
+
+	 GyroX_Cal /= 3000;
+	 GyroY_Cal /= 3000;
+	 GyroZ_Cal /= 3000;
+
+	 Set_LED_Colour(YELLOW);
+}
+
+void Get_IMU_Data(void){
+
+	int16_t AccX_Raw = 0, AccY_Raw = 0, AccZ_Raw = 0;	//variables to store accelerometer raw data
+	int16_t Gyroroll_Raw = 0, Gyropitch_Raw = 0, Gyroyaw_Raw = 0;//variables to store gyroscope raw
+
+	uint8_t Data_Array[12];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
+	uint8_t tx_value = ICM20948_ACC_DATA | ICM20948_READ_BIT; //create a variable with register address and read bit (bit 7) set
+
+	float acc_total_vector;	//float variable to store data in g
+
+	GPIOA->BSRR = GPIO_PIN_4 << 16;
+	HAL_SPI_Transmit(&hspi1, &tx_value, 1, HAL_MAX_DELAY);
+	HAL_SPI_Receive(&hspi1, Data_Array, 12, HAL_MAX_DELAY);
+	GPIOA->BSRR = GPIO_PIN_4;
+
+	AccX_Raw = Data_Array[0] << 8 | Data_Array[1];
+	AccY_Raw = Data_Array[2] << 8 | Data_Array[3];
+	AccZ_Raw = Data_Array[4] << 8 | Data_Array[5];
+
+	Gyroroll_Raw = Data_Array[6] << 8 | Data_Array[7];
+	Gyropitch_Raw = Data_Array[8] << 8 | Data_Array[9];
+	Gyroyaw_Raw = Data_Array[10] << 8 | Data_Array[11];
+
+	Gyroroll_Raw -= GyroX_Cal;
+	Gyropitch_Raw -= GyroY_Cal;
+	Gyroyaw_Raw -= GyroZ_Cal;
+
+	Gyro_Roll_rate = (Gyro_Roll_rate * 0.7f) + ((Gyroroll_Raw/65.5) * 0.3f);
+	Gyro_Pitch_rate = (Gyro_Pitch_rate * 0.7f) - ((Gyropitch_Raw/65.5) * 0.3f);
+	Gyro_Yaw_rate = (Gyro_Yaw_rate * 0.7f) + ((Gyroyaw_Raw/65.5) * 0.3f);
+
+	Roll_angle += (float) Gyroroll_Raw*0.0000611f;
+	Pitch_angle += (float) Gyropitch_Raw*-0.0000611f;
+
+	Pitch_angle -= Roll_angle*sin(Gyroyaw_Raw*-0.000001066f);
+	Roll_angle += Pitch_angle*sin(Gyroyaw_Raw*-0.000001066f);
+
+	acc_total_vector = sqrt((AccX_Raw * AccX_Raw)+(AccY_Raw * AccY_Raw)+(AccZ_Raw * AccZ_Raw));
+
+	if(abs(AccX_Raw) < acc_total_vector){
+		Acc_Pitch = asin((float)AccX_Raw/acc_total_vector)*57.296;
+	}
+	if(abs(AccY_Raw) < acc_total_vector){
+		Acc_Roll = asin((float)AccY_Raw/acc_total_vector)*57.296;
+	}
+
+	Acc_Roll -= -2.92;
+	Acc_Pitch -= -0.09;
+
+	Pitch_angle = (Pitch_angle * 0.9990f) + (Acc_Pitch * 0.001f);
+	Roll_angle = (Roll_angle * 0.9990f) + (Acc_Roll * 0.001f);
+}
+
+void Check_IMU_Output(void){
+
+	Get_IMU_Data();
+	Roll_angle = Acc_Roll;
+	Pitch_angle = Acc_Pitch;
+
+	for(int i = 0; i < 99; i++){
+
+		while(Pitch_angle < -10 || Pitch_angle > 10 || Pitch_angle == 0 || Roll_angle < -10 || Roll_angle > 10 || Roll_angle == 0 || Gyro_Yaw_rate < -1 || Gyro_Yaw_rate > 1 || Gyro_Yaw_rate == 0){
+
+			Get_IMU_Data();
+			Roll_angle = Acc_Roll;
+			Pitch_angle = Acc_Pitch;
+
+			Set_LED_Colour(MAGENTA);
+			HAL_Delay(50);
+		}
+	}
+
+	Set_LED_Colour(YELLOW);
+}
+
+void Check_Receiver_Output(void){
+
+	while(Trottle_channel < 990 || Trottle_channel > 1020 || Yaw_channel < 1400){
+
+		Set_LED_Colour(CYAN);
+		HAL_Delay(50);
+	}
+	Set_LED_Colour(YELLOW);
+}
+
+TxPacket txPkt;
+
+void prepare_packet(const float *data_packet)
+{
+
+	txPkt.header = 0xAA;
+
+    for (int i = 0; i < 15; i++) {
+        txPkt.data[i] = data_packet[i];
+    }
+
+    txPkt.crc = 0;
+}
+
+void send_packet(void)
+{
+    if (tx_ready) {
+        tx_ready = 0;   // lock
+        HAL_UART_Transmit_DMA(
+            &huart2,
+            (uint8_t*)&txPkt,
+            sizeof(txPkt)
+        );
+    }
+}
+
+
+
+/* USER CODE END 0 */
+
+/**
+  * @brief  The application entry point.
+  * @retval int
+  */
+int main(void)
+{
+
+  /* USER CODE BEGIN 1 */
+  /* USER CODE END 1 */
+
+  /* MCU Configuration--------------------------------------------------------*/
+
+  /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
+  HAL_Init();
+
+  /* USER CODE BEGIN Init */
+  /* USER CODE END Init */
+
+  /* Configure the system clock */
+  SystemClock_Config();
+
+  /* USER CODE BEGIN SysInit */
+  /* USER CODE END SysInit */
+
+  /* Initialize all configured peripherals */
+  MX_GPIO_Init();
+  MX_DMA_Init();
+  MX_ADC1_Init();
+  MX_SPI1_Init();
+  MX_USART1_UART_Init();
+  MX_TIM3_Init();
+  MX_USART2_UART_Init();
+  MX_TIM2_Init();
+  /* USER CODE BEGIN 2 */
+
+  HAL_TIM_Base_Start(&htim3);
+  HAL_TIM_Base_Start(&htim2);
+  HAL_UART_Receive_DMA(&huart1, ibus_buffer, IBUS_BUFFER_SIZE);
+
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);  // ESC 1
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2);  // ESC 2
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_3);  // ESC 3
+  HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_4);  // ESC 4
+
+  Set_ESC_Pulse(1, 1000);
+  Set_ESC_Pulse(2, 1000);
+  Set_ESC_Pulse(3, 1000);
+  Set_ESC_Pulse(4, 1000);
+
+
+
+  for(int i = 0 ; i < 3; i++){
+	  Set_LED_Colour(WHITE);
+	  HAL_Delay(1000);
+	  Set_LED_Colour(OFF);
+	  HAL_Delay(1000);
+  }
+  HAL_Delay(10);
+  Find_ICM20948();
+  HAL_Delay(10);
+  ICM20948_Setup();
+  HAL_Delay(10);
+  Gyro_calibration();
+  HAL_Delay(10);
+  Check_IMU_Output();
+  HAL_Delay(10);
+  Check_Receiver_Output();
+  HAL_Delay(10);
+  Com_Voltage = Read_voltage();
+
+  Get_IMU_Data();
+  Roll_angle = Acc_Roll;
+  Pitch_angle = Acc_Pitch;
+
+  /* USER CODE END 2 */
+
+  /* Infinite loop */
+  /* USER CODE BEGIN WHILE */
+
+  while (1){
+
+	  while (!(TIM3->SR & TIM_SR_UIF)) {}
+	  TIM3->SR &= ~TIM_SR_UIF;
+
+	  float data[14] = {Pitch_angle, Roll_angle, Yaw_channel, Trottle_channel, Gyro_Pitch_rate, Gyro_Roll_rate, Gyro_Yaw_rate, ESC_1_Pulse,
+			  ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
+
+	  if (tx_ready) {
+	          prepare_packet(data);
+	          send_packet();
+	      }
+
+	  if (Yaw_channel < 1050 && Trottle_channel < 1050 && Trottle_channel > 980){
+		  Start = 1;
+		  Set_LED_Colour(BLUE);
+	  }
+
+	  Get_IMU_Data();
+
+	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Trottle_channel < 1050){
+		  Start = 2;
+
+		  Set_LED_Colour(GREEN);
+
+		  PID_Pitch_error = 0;
+		  PID_Roll_error = 0;
+		  PID_Yaw_error = 0;
+
+		  Pitch_Prv_Offset = 0;
+		  Roll_Prv_Offset = 0;
+		  Yaw_Prv_Offset = 0;
+
+		  Pitch_I_Out = 0;
+		  Roll_I_Out = 0;
+		  Yaw_I_Out = 0;
+
+		  Roll_angle = Acc_Roll;
+		  Pitch_angle = Acc_Pitch;
+	  }
+
+	  if (Yaw_channel > 1950 && Trottle_channel < 1050){
+		  Start = 0;
+		  Set_LED_Colour(YELLOW);
+	  }
+
+	  Get_IMU_Data();
+
+	  AL_Pitch = Pitch_angle*10;
+	  AL_Roll = Roll_angle*10;
+
+	  Pitch_Offset = 0;
+	  if(Pitch_channel > 1508)Pitch_Offset = Pitch_channel - 1508;
+	  else if(Pitch_channel < 1492)Pitch_Offset = Pitch_channel - 1492;
+
+	  Pitch_Offset -= AL_Pitch ;
+	  Pitch_Offset /= 3.0;
+
+	  Roll_Offset = 0;
+	  if(Roll_channel > 1508)Roll_Offset = Roll_channel - 1508;
+	  else if(Roll_channel < 1492)Roll_Offset = Roll_channel - 1492;
+
+	  Roll_Offset -= AL_Roll ;
+	  Roll_Offset /= 3.0;
+
+	  if(Trottle_channel < 1050) Yaw_Offset = 0;
+	  else{
+		  Yaw_Offset = 0;
+		  if(Yaw_channel > 1508)Yaw_Offset = (Yaw_channel - 1508)*0.3;
+		  else if(Yaw_channel < 1492)Yaw_Offset = (Yaw_channel - 1492)*0.3;
+	  }
+
+
+	  PID_Pitch_error = Gyro_Pitch_rate - Pitch_Offset;
+	  Pitch_I_Out += Pitch_I_GAIN * PID_Pitch_error;
+	  if(Pitch_I_Out > Pitch_I_Max) Pitch_I_Out = Pitch_I_Max;
+	  else if(Pitch_I_Out < Pitch_I_Max * -1) Pitch_I_Out = Pitch_I_Max * -1;
+
+	  Pitch_Out = Pitch_P_GAIN * PID_Pitch_error + Pitch_I_Out + Pitch_D_GAIN * (PID_Pitch_error - Pitch_Prv_Offset);
+	  if(Pitch_Out > Pitch_Max_Out) Pitch_Out = Pitch_Max_Out;
+	  else if(Pitch_Out < Pitch_Max_Out * -1) Pitch_Out = Pitch_Max_Out * -1;
+
+	  Pitch_Prv_Offset = PID_Pitch_error;
+
+	  PID_Roll_error = Gyro_Roll_rate - Roll_Offset;
+	  Roll_I_Out += Roll_I_GAIN * PID_Roll_error;
+	  if(Roll_I_Out > Roll_I_Max) Roll_I_Out = Roll_I_Max;
+	  else if(Roll_I_Out < Roll_I_Max * -1) Roll_I_Out = Roll_I_Max * -1;
+
+	  Roll_Out = Roll_P_GAIN * PID_Roll_error + Roll_I_Out + Roll_D_GAIN * (PID_Roll_error - Roll_Prv_Offset);
+	  if(Roll_Out > Roll_Max_Out) Roll_Out = Roll_Max_Out;
+	  else if(Roll_Out < Roll_Max_Out * -1) Roll_Out = Roll_Max_Out * -1;
+
+	  Roll_Prv_Offset = PID_Roll_error;
+
+	  PID_Yaw_error = Gyro_Yaw_rate - Yaw_Offset;
+	  Yaw_I_Out += Yaw_I_GAIN * PID_Yaw_error;
+	  if(Yaw_I_Out > Yaw_I_Max) Yaw_I_Out = Yaw_I_Max;
+	  else if(Yaw_I_Out < Yaw_I_Max * -1) Yaw_I_Out = Yaw_I_Max * -1;
+
+	  Yaw_Out = Yaw_P_GAIN * PID_Yaw_error + Yaw_I_Out + Yaw_D_GAIN * (PID_Yaw_error - Yaw_Prv_Offset);
+	  if(Yaw_Out > Yaw_Max_Out) Yaw_Out = Yaw_Max_Out;
+	  else if(Yaw_Out < Yaw_Max_Out * -1) Yaw_Out = Yaw_Max_Out * -1;
+
+	  Yaw_Prv_Offset = PID_Yaw_error;
+
+	  if(Start == 2){
+
+		  if(Trottle_channel > 1800) Trottle_Out = 1800;
+		  else Trottle_Out = Trottle_channel;
+
+		  ESC_1_Pulse = Trottle_Out - Pitch_Out - Roll_Out + Yaw_Out;
+		  ESC_2_Pulse = Trottle_Out - Pitch_Out + Roll_Out - Yaw_Out;
+		  ESC_3_Pulse = Trottle_Out + Pitch_Out + Roll_Out + Yaw_Out;
+		  ESC_4_Pulse = Trottle_Out + Pitch_Out - Roll_Out - Yaw_Out;
+
+		  if(ESC_1_Pulse > 2000) ESC_1_Pulse = 2000;
+		  if(ESC_2_Pulse > 2000) ESC_2_Pulse = 2000;
+		  if(ESC_3_Pulse > 2000) ESC_3_Pulse = 2000;
+		  if(ESC_4_Pulse > 2000) ESC_4_Pulse = 2000;
+
+	//
+		 // Com_Voltage = Com_Voltage * 0.8 + Read_voltage() * 0.2;
+	//
+	//	  if(Com_Voltage < 13 && Com_Voltage > 10){
+	//
+	//		  ESC_1_Pulse += ESC_1_Pulse * (Com_Voltage * 0.08f);
+	//		  ESC_2_Pulse += ESC_2_Pulse * (Com_Voltage * 0.08f);
+	//		  ESC_3_Pulse += ESC_3_Pulse * (Com_Voltage * 0.08f);
+	//		  ESC_4_Pulse += ESC_4_Pulse * (Com_Voltage * 0.08f);
+	//	  }
+	//
+		//  if(Com_Voltage < 4) Set_LED_Colour(RED);
+
+		  if(ESC_1_Pulse < 1100) ESC_1_Pulse = 1100;
+		  if(ESC_2_Pulse < 1100) ESC_2_Pulse = 1100;
+		  if(ESC_3_Pulse < 1100) ESC_3_Pulse = 1100;
+		  if(ESC_4_Pulse < 1100) ESC_4_Pulse = 1100;
+
+		  Set_ESC_Pulse(1, ESC_1_Pulse);
+		  Set_ESC_Pulse(2, ESC_2_Pulse);
+		  Set_ESC_Pulse(3, ESC_3_Pulse);
+		  Set_ESC_Pulse(4, ESC_4_Pulse);
+
+	  }
+	  else{
+		  Set_ESC_Pulse(1, 1000);
+		  Set_ESC_Pulse(2, 1000);
+		  Set_ESC_Pulse(3, 1000);
+		  Set_ESC_Pulse(4, 1000);
+	  }
+
+    /* USER CODE END WHILE */
+
+    /* USER CODE BEGIN 3 */
+  }
+  /* USER CODE END 3 */
+}
+
+/**
+  * @brief System Clock Configuration
+  * @retval None
+  */
+void SystemClock_Config(void)
+{
+  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
+
+  /** Configure the main internal regulator output voltage
+  */
+  __HAL_RCC_PWR_CLK_ENABLE();
+  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
+
+  /** Initializes the RCC Oscillators according to the specified parameters
+  * in the RCC_OscInitTypeDef structure.
+  */
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
+  RCC_OscInitStruct.HSEState = RCC_HSE_ON;
+  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
+  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+  RCC_OscInitStruct.PLL.PLLM = 25;
+  RCC_OscInitStruct.PLL.PLLN = 400;
+  RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV4;
+  RCC_OscInitStruct.PLL.PLLQ = 4;
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Initializes the CPU, AHB and APB buses clocks
+  */
+  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
+                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
+  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
+  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
+
+/**
+  * @brief ADC1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_ADC1_Init(void)
+{
+
+  /* USER CODE BEGIN ADC1_Init 0 */
+
+  /* USER CODE END ADC1_Init 0 */
+
+  ADC_ChannelConfTypeDef sConfig = {0};
+
+  /* USER CODE BEGIN ADC1_Init 1 */
+
+  /* USER CODE END ADC1_Init 1 */
+
+  /** Configure the global features of the ADC (Clock, Resolution, Data Alignment and number of conversion)
+  */
+  hadc1.Instance = ADC1;
+  hadc1.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;
+  hadc1.Init.Resolution = ADC_RESOLUTION_12B;
+  hadc1.Init.ScanConvMode = DISABLE;
+  hadc1.Init.ContinuousConvMode = DISABLE;
+  hadc1.Init.DiscontinuousConvMode = DISABLE;
+  hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
+  hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
+  hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
+  hadc1.Init.NbrOfConversion = 1;
+  hadc1.Init.DMAContinuousRequests = DISABLE;
+  hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
+  if (HAL_ADC_Init(&hadc1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure for the selected ADC regular channel its corresponding rank in the sequencer and its sample time.
+  */
+  sConfig.Channel = ADC_CHANNEL_0;
+  sConfig.Rank = 1;
+  sConfig.SamplingTime = ADC_SAMPLETIME_3CYCLES;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN ADC1_Init 2 */
+
+  /* USER CODE END ADC1_Init 2 */
+
+}
+
+/**
+  * @brief SPI1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_SPI1_Init(void)
+{
+
+  /* USER CODE BEGIN SPI1_Init 0 */
+
+  /* USER CODE END SPI1_Init 0 */
+
+  /* USER CODE BEGIN SPI1_Init 1 */
+
+  /* USER CODE END SPI1_Init 1 */
+  /* SPI1 parameter configuration*/
+  hspi1.Instance = SPI1;
+  hspi1.Init.Mode = SPI_MODE_MASTER;
+  hspi1.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi1.Init.NSS = SPI_NSS_SOFT;
+  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
+  hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  hspi1.Init.CRCPolynomial = 10;
+  if (HAL_SPI_Init(&hspi1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN SPI1_Init 2 */
+
+  /* USER CODE END SPI1_Init 2 */
+
+}
+
+/**
+  * @brief TIM2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM2_Init(void)
+{
+
+  /* USER CODE BEGIN TIM2_Init 0 */
+
+  /* USER CODE END TIM2_Init 0 */
+
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+
+  /* USER CODE BEGIN TIM2_Init 1 */
+
+  /* USER CODE END TIM2_Init 1 */
+  htim2.Instance = TIM2;
+  htim2.Init.Prescaler = 99;
+  htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim2.Init.Period = 4294967295;
+  htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim2, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim2, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM2_Init 2 */
+
+  /* USER CODE END TIM2_Init 2 */
+
+}
+
+/**
+  * @brief TIM3 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM3_Init(void)
+{
+
+  /* USER CODE BEGIN TIM3_Init 0 */
+
+  /* USER CODE END TIM3_Init 0 */
+
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+  TIM_OC_InitTypeDef sConfigOC = {0};
+
+  /* USER CODE BEGIN TIM3_Init 1 */
+
+  /* USER CODE END TIM3_Init 1 */
+  htim3.Instance = TIM3;
+  htim3.Init.Prescaler = 99;
+  htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim3.Init.Period = 3999;
+  htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+  if (HAL_TIM_Base_Init(&htim3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim3, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_Init(&htim3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim3, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sConfigOC.OCMode = TIM_OCMODE_PWM1;
+  sConfigOC.Pulse = 0;
+  sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+
+  if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_4) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM3_Init 2 */
+
+  /* USER CODE END TIM3_Init 2 */
+  HAL_TIM_MspPostInit(&htim3);
+
+}
+
+/**
+  * @brief USART1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART1_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART1_Init 0 */
+
+  /* USER CODE END USART1_Init 0 */
+
+  /* USER CODE BEGIN USART1_Init 1 */
+
+  /* USER CODE END USART1_Init 1 */
+  huart1.Instance = USART1;
+  huart1.Init.BaudRate = 115200;
+  huart1.Init.WordLength = UART_WORDLENGTH_8B;
+  huart1.Init.StopBits = UART_STOPBITS_1;
+  huart1.Init.Parity = UART_PARITY_NONE;
+  huart1.Init.Mode = UART_MODE_TX_RX;
+  huart1.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart1.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART1_Init 2 */
+
+  /* USER CODE END USART1_Init 2 */
+
+}
+
+/**
+  * @brief USART2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART2_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART2_Init 0 */
+
+  /* USER CODE END USART2_Init 0 */
+
+  /* USER CODE BEGIN USART2_Init 1 */
+
+  /* USER CODE END USART2_Init 1 */
+  huart2.Instance = USART2;
+  huart2.Init.BaudRate = 460800;
+  huart2.Init.WordLength = UART_WORDLENGTH_8B;
+  huart2.Init.StopBits = UART_STOPBITS_1;
+  huart2.Init.Parity = UART_PARITY_NONE;
+  huart2.Init.Mode = UART_MODE_TX_RX;
+  huart2.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart2.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART2_Init 2 */
+
+  /* USER CODE END USART2_Init 2 */
+
+}
+
+/**
+  * Enable DMA controller clock
+  */
+static void MX_DMA_Init(void)
+{
+
+  /* DMA controller clock enable */
+  __HAL_RCC_DMA2_CLK_ENABLE();
+  __HAL_RCC_DMA1_CLK_ENABLE();
+
+  /* DMA interrupt init */
+  /* DMA1_Stream6_IRQn interrupt configuration */
+  HAL_NVIC_SetPriority(DMA1_Stream6_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(DMA1_Stream6_IRQn);
+  /* DMA2_Stream2_IRQn interrupt configuration */
+  HAL_NVIC_SetPriority(DMA2_Stream2_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(DMA2_Stream2_IRQn);
+
+}
+
+/**
+  * @brief GPIO Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_GPIO_Init(void)
+{
+  GPIO_InitTypeDef GPIO_InitStruct = {0};
+  /* USER CODE BEGIN MX_GPIO_Init_1 */
+
+  /* USER CODE END MX_GPIO_Init_1 */
+
+  /* GPIO Ports Clock Enable */
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOH_CLK_ENABLE();
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, BLUE_Pin|GREEN_Pin|RED_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin : PC13 */
+  GPIO_InitStruct.Pin = GPIO_PIN_13;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : PA4 */
+  GPIO_InitStruct.Pin = GPIO_PIN_4;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : BLUE_Pin GREEN_Pin RED_Pin */
+  GPIO_InitStruct.Pin = BLUE_Pin|GREEN_Pin|RED_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /* USER CODE BEGIN MX_GPIO_Init_2 */
+
+  /* USER CODE END MX_GPIO_Init_2 */
+}
+
+/* USER CODE BEGIN 4 */
+void HAL_UART_RxHalfCpltCallback(UART_HandleTypeDef *huart)
+{
+    Roll_channel   = ibus_buffer[3] << 8 | ibus_buffer[2];
+    Pitch_channel    = ibus_buffer[5] << 8 | ibus_buffer[4];
+    Trottle_channel = ibus_buffer[7] << 8 | ibus_buffer[6];
+    Yaw_channel     = ibus_buffer[9] << 8 | ibus_buffer[8];
+    Channel_5       = ibus_buffer[11] << 8 | ibus_buffer[10];
+    Channel_6       = ibus_buffer[13] << 8 | ibus_buffer[12];
+}
+
+// DMA Transfer Complete Callback
+// Called when DMA has filled the entire buffer
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+    Roll_channel   = ibus_buffer[35] << 8 | ibus_buffer[34];
+    Pitch_channel    = ibus_buffer[37] << 8 | ibus_buffer[36];
+    Trottle_channel = ibus_buffer[39] << 8 | ibus_buffer[38];
+    Yaw_channel     = ibus_buffer[41] << 8 | ibus_buffer[40];
+    Channel_5       = ibus_buffer[43] << 8 | ibus_buffer[42];
+    Channel_6       = ibus_buffer[45] << 8 | ibus_buffer[44];
+}
+
+// DMA Error Callback
+// Called if DMA encounters an error during transfer
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+    if(huart->Instance == USART1)  // Check if error is from UART1
+    {
+       // printf("UART1 DMA Error\r\n");
+        HAL_UART_Receive_DMA(&huart1, ibus_buffer, IBUS_BUFFER_SIZE);
+    }
+}
+
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+    if (huart->Instance == USART2) {
+        tx_ready = 1;   // unlock
+    }
+}
+
+/* USER CODE END 4 */
+
+/**
+  * @brief  This function is executed in case of error occurrence.
+  * @retval None
+  */
+void Error_Handler(void)
+{
+  /* USER CODE BEGIN Error_Handler_Debug */
+  /* User can add his own implementation to report the HAL error return state */
+  __disable_irq();
+  while (1)
+  {
+  }
+  /* USER CODE END Error_Handler_Debug */
+}
+#ifdef USE_FULL_ASSERT
+/**
+  * @brief  Reports the name of the source file and the source line number
+  *         where the assert_param error has occurred.
+  * @param  file: pointer to the source file name
+  * @param  line: assert_param error line source number
+  * @retval None
+  */
+void assert_failed(uint8_t *file, uint32_t line)
+{
+  /* USER CODE BEGIN 6 */
+  /* User can add his own implementation to report the file name and line number,
+     ex: printf("Wrong parameters value: file %s on line %d\r\n", file, line) */
+  /* USER CODE END 6 */
+}
+#endif /* USE_FULL_ASSERT */
