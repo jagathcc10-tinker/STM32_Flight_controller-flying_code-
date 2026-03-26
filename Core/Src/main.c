@@ -1070,24 +1070,42 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 void HAL_UART_RxHalfCpltCallback(UART_HandleTypeDef *huart)
 {
-    Roll_channel   = ibus_buffer[3] << 8 | ibus_buffer[2];
-    Pitch_channel    = ibus_buffer[5] << 8 | ibus_buffer[4];
-    Trottle_channel = ibus_buffer[7] << 8 | ibus_buffer[6];
-    Yaw_channel     = ibus_buffer[9] << 8 | ibus_buffer[8];
-    Channel_5       = ibus_buffer[11] << 8 | ibus_buffer[10];
-    Channel_6       = ibus_buffer[13] << 8 | ibus_buffer[12];
+	if (huart->Instance == USART1){
+		uint8_t index = 0;
+		for (int i = 0; i < 32; i++){
+			if (ibus_buffer[i] == 0x20 && ibus_buffer[i+1] == 0x40){
+				index = i;
+			}
+		}
+
+		Roll_channel   = ibus_buffer[(index + 3) % 32] << 8 | ibus_buffer[(index + 2) % 32];
+		Pitch_channel    = ibus_buffer[(index + 5) % 32] << 8 | ibus_buffer[(index + 4) % 32];
+		Trottle_channel = ibus_buffer[(index + 7) % 32] << 8 | ibus_buffer[(index + 6) % 32];
+		Yaw_channel     = ibus_buffer[(index + 9) % 32] << 8 | ibus_buffer[(index + 8) % 32];
+		Channel_5       = ibus_buffer[(index + 11) % 32] << 8 | ibus_buffer[(index + 10) % 32];
+		Channel_6       = ibus_buffer[(index + 13) % 32] << 8 | ibus_buffer[(index + 12) % 32];
+	}
 }
 
 // DMA Transfer Complete Callback
 // Called when DMA has filled the entire buffer
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-    Roll_channel   = ibus_buffer[35] << 8 | ibus_buffer[34];
-    Pitch_channel    = ibus_buffer[37] << 8 | ibus_buffer[36];
-    Trottle_channel = ibus_buffer[39] << 8 | ibus_buffer[38];
-    Yaw_channel     = ibus_buffer[41] << 8 | ibus_buffer[40];
-    Channel_5       = ibus_buffer[43] << 8 | ibus_buffer[42];
-    Channel_6       = ibus_buffer[45] << 8 | ibus_buffer[44];
+	if (huart->Instance == USART1){
+		uint8_t index = 0;
+		for (int i = 32; i < 64; i++){
+			if (ibus_buffer[i] == 0x20 && ibus_buffer[i+1] == 0x40){
+				index = i;
+			}
+		}
+
+	    Roll_channel   = ibus_buffer[(index + 35) % 64] << 8 | ibus_buffer[(index + 34) % 64];
+	    Pitch_channel    = ibus_buffer[(index + 37) % 64] << 8 | ibus_buffer[(index + 36) % 64];
+	    Trottle_channel = ibus_buffer[(index + 39) % 64] << 8 | ibus_buffer[(index + 38) % 64];
+	    Yaw_channel     = ibus_buffer[(index + 41) % 64] << 8 | ibus_buffer[(index + 40) % 64];
+	    Channel_5       = ibus_buffer[(index + 43) % 64] << 8 | ibus_buffer[(index + 42) % 64];
+	    Channel_6       = ibus_buffer[(index + 45) % 64] << 8 | ibus_buffer[(index + 44) % 64];
+	}
 }
 
 // DMA Error Callback
