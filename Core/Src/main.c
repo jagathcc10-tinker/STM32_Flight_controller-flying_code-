@@ -1073,7 +1073,7 @@ void HAL_UART_RxHalfCpltCallback(UART_HandleTypeDef *huart)
 	if (huart->Instance == USART1){
 		uint8_t index = 0;
 		for (int i = 0; i < 32; i++){
-			if (ibus_buffer[i] == 0x20 && ibus_buffer[i+1] == 0x40){
+			if (ibus_buffer[i] == 0x20 && ibus_buffer[(i+1) % 32] == 0x40){
 				index = i;
 			}
 		}
@@ -1094,17 +1094,17 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 	if (huart->Instance == USART1){
 		uint8_t index = 0;
 		for (int i = 32; i < 64; i++){
-			if (ibus_buffer[i] == 0x20 && ibus_buffer[i+1] == 0x40){
-				index = i;
+			if (ibus_buffer[i] == 0x20 && ibus_buffer[((i+1) % 32) + 32] == 0x40){
+				index = i - 32;
 			}
 		}
 
-	    Roll_channel   = ibus_buffer[(index + 35) % 64] << 8 | ibus_buffer[(index + 34) % 64];
-	    Pitch_channel    = ibus_buffer[(index + 37) % 64] << 8 | ibus_buffer[(index + 36) % 64];
-	    Trottle_channel = ibus_buffer[(index + 39) % 64] << 8 | ibus_buffer[(index + 38) % 64];
-	    Yaw_channel     = ibus_buffer[(index + 41) % 64] << 8 | ibus_buffer[(index + 40) % 64];
-	    Channel_5       = ibus_buffer[(index + 43) % 64] << 8 | ibus_buffer[(index + 42) % 64];
-	    Channel_6       = ibus_buffer[(index + 45) % 64] << 8 | ibus_buffer[(index + 44) % 64];
+		Roll_channel   = ibus_buffer[((index + 3) % 32) + 32] << 8 | ibus_buffer[((index + 2) % 32) + 32];
+		Pitch_channel    = ibus_buffer[((index + 5) % 32) + 32] << 8 | ibus_buffer[((index + 4) % 32) + 32];
+		Trottle_channel = ibus_buffer[((index + 7) % 32) + 32] << 8 | ibus_buffer[((index + 6) % 32) + 32];
+		Yaw_channel     = ibus_buffer[((index + 9) % 32) + 32] << 8 | ibus_buffer[((index + 8) % 32) + 32];
+		Channel_5       = ibus_buffer[((index + 11) % 32) + 32] << 8 | ibus_buffer[((index + 10) % 32) + 32];
+		Channel_6       = ibus_buffer[((index + 13) % 32) + 32] << 8 | ibus_buffer[((index + 12) % 32) + 32];
 	}
 }
 
