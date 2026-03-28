@@ -1,4 +1,4 @@
-/* USER CODE BEGIN Header */
+																																																																																											/* USER CODE BEGIN Header */
 /**
   ******************************************************************************
   * @file           : main.c
@@ -124,8 +124,8 @@ float Yaw_P_Out = 0, Yaw_I_Out = 0, Yaw_D_Out = 0;
 
 float Com_Voltage = 0;
 
-float Pitch_P_GAIN = 1.3, Pitch_I_GAIN = 0.03, Pitch_D_GAIN = 6;
-float Roll_P_GAIN = 1.3, Roll_I_GAIN = 0.03, Roll_D_GAIN = 6;
+float Pitch_P_GAIN = 1.2, Pitch_I_GAIN = 0.025, Pitch_D_GAIN = 8;
+float Roll_P_GAIN = 1.2, Roll_I_GAIN = 0.025, Roll_D_GAIN = 8;
 float Yaw_P_GAIN = 4, Yaw_I_GAIN = 0.02, Yaw_D_GAIN = 0;
 
 float PID_Pitch_error = 0, PID_Roll_error = 0, PID_Yaw_error = 0;
