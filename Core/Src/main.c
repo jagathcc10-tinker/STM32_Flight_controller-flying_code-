@@ -127,6 +127,7 @@ float Com_Voltage = 0;
 float Pitch_P_GAIN = 1.2, Pitch_I_GAIN = 0.025, Pitch_D_GAIN = 8;
 float Roll_P_GAIN = 1.2, Roll_I_GAIN = 0.025, Roll_D_GAIN = 8;
 float Yaw_P_GAIN = 4, Yaw_I_GAIN = 0.02, Yaw_D_GAIN = 0;
+float Alpha = 0.7f;
 
 float PID_Pitch_error = 0, PID_Roll_error = 0, PID_Yaw_error = 0;
 float AL_Pitch = 0, AL_Roll = 0;
@@ -554,6 +555,9 @@ int main(void)
 		  Roll_I_Out = 0;
 		  Yaw_I_Out = 0;
 
+		  Pitch_D_Out = 0;
+		  Roll_D_Out = 0;
+
 		  Roll_angle = Acc_Roll;
 		  Pitch_angle = Acc_Pitch;
 	  }
@@ -594,8 +598,9 @@ int main(void)
 	  Pitch_I_Out += Pitch_I_GAIN * PID_Pitch_error;
 	  if(Pitch_I_Out > Pitch_I_Max) Pitch_I_Out = Pitch_I_Max;
 	  else if(Pitch_I_Out < Pitch_I_Max * -1) Pitch_I_Out = Pitch_I_Max * -1;
+	  Pitch_D_Out = (Pitch_D_Out * Alpha) + (Pitch_D_GAIN * (PID_Pitch_error - Pitch_Prv_Offset)) * (1.0f - Alpha);
 
-	  Pitch_Out = Pitch_P_GAIN * PID_Pitch_error + Pitch_I_Out + Pitch_D_GAIN * (PID_Pitch_error - Pitch_Prv_Offset);
+	  Pitch_Out = Pitch_P_GAIN * PID_Pitch_error + Pitch_I_Out + Pitch_D_Out;
 	  if(Pitch_Out > Pitch_Max_Out) Pitch_Out = Pitch_Max_Out;
 	  else if(Pitch_Out < Pitch_Max_Out * -1) Pitch_Out = Pitch_Max_Out * -1;
 
@@ -605,8 +610,9 @@ int main(void)
 	  Roll_I_Out += Roll_I_GAIN * PID_Roll_error;
 	  if(Roll_I_Out > Roll_I_Max) Roll_I_Out = Roll_I_Max;
 	  else if(Roll_I_Out < Roll_I_Max * -1) Roll_I_Out = Roll_I_Max * -1;
+	  Roll_D_Out = (Roll_D_Out * Alpha) + (Roll_D_GAIN * (PID_Roll_error - Roll_Prv_Offset)) * (1.0f - Alpha);
 
-	  Roll_Out = Roll_P_GAIN * PID_Roll_error + Roll_I_Out + Roll_D_GAIN * (PID_Roll_error - Roll_Prv_Offset);
+	  Roll_Out = Roll_P_GAIN * PID_Roll_error + Roll_I_Out + Roll_D_Out;
 	  if(Roll_Out > Roll_Max_Out) Roll_Out = Roll_Max_Out;
 	  else if(Roll_Out < Roll_Max_Out * -1) Roll_Out = Roll_Max_Out * -1;
 
