@@ -522,7 +522,7 @@ int main(void)
 	  while (!(TIM3->SR & TIM_SR_UIF)) {}
 	  TIM3->SR &= ~TIM_SR_UIF;
 
-	  float data[14] = {Pitch_angle, Roll_angle, Yaw_channel, Trottle_channel, Gyro_Pitch_rate, Gyro_Roll_rate, Gyro_Yaw_rate, ESC_1_Pulse,
+	  float data[14] = {Pitch_angle, Roll_angle, Yaw_channel, Trottle_channel, Pitch_channel, Roll_channel, Gyro_Yaw_rate, ESC_1_Pulse,
 			  ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
 
 	  if (tx_ready) {
