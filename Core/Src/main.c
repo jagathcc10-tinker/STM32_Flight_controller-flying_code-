@@ -567,8 +567,6 @@ int main(void)
 		  Set_LED_Colour(YELLOW);
 	  }
 
-	  Get_IMU_Data();
-
 	  AL_Pitch = Pitch_angle*10;
 	  AL_Roll = Roll_angle*10;
 
