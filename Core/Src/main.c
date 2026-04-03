@@ -121,6 +121,7 @@ uint16_t ESC_1_Pulse = 0, ESC_2_Pulse = 0, ESC_3_Pulse = 0, ESC_4_Pulse = 0;
 float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
 float Roll_P_Out = 0, Roll_I_Out = 0, Roll_D_Out = 0;
 float Yaw_P_Out = 0, Yaw_I_Out = 0, Yaw_D_Out = 0;
+float P_roll_max = 1.5, P_roll_min = 0.5;
 
 float Com_Voltage = 0;
 
@@ -522,7 +523,7 @@ int main(void)
 	  while (!(TIM3->SR & TIM_SR_UIF)) {}
 	  TIM3->SR &= ~TIM_SR_UIF;
 
-	  float data[14] = {Pitch_angle, Roll_angle, Yaw_channel, Trottle_channel, Pitch_channel, Roll_channel, Gyro_Yaw_rate, ESC_1_Pulse,
+	  float data[14] = {Roll_P_GAIN, Roll_angle, Yaw_channel, Trottle_channel, Pitch_channel, Roll_channel, Gyro_Yaw_rate, ESC_1_Pulse,
 			  ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
 
 	  if (tx_ready) {
@@ -562,6 +563,10 @@ int main(void)
 		  Start = 0;
 		  Set_LED_Colour(YELLOW);
 	  }
+
+	  float pot_value = (float)(Channel_5 - 1000) / 1000.0f;
+
+	  Roll_P_GAIN = P_roll_min + pot_value * (P_roll_max - P_roll_min);
 
 	  AL_Pitch = Pitch_angle*10;
 	  AL_Roll = Roll_angle*10;
