@@ -122,11 +122,11 @@ float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
 float Roll_P_Out = 0, Roll_I_Out = 0, Roll_D_Out = 0;
 float Yaw_P_Out = 0, Yaw_I_Out = 0, Yaw_D_Out = 0;
 
-float Com_Voltage = 0;
+float Com_Voltage = 0, voltage_max = 12.6f, voltage_min = 10.0f;
 
-float Pitch_P_GAIN = 1.3, Pitch_I_GAIN = 0.03, Pitch_D_GAIN = 6;
-float Roll_P_GAIN = 1.3, Roll_I_GAIN = 0.03, Roll_D_GAIN = 6;
-float Yaw_P_GAIN = 4, Yaw_I_GAIN = 0.02, Yaw_D_GAIN = 0;
+float Pitch_P_GAIN = 1.3f, Pitch_I_GAIN = 0.03f, Pitch_D_GAIN = 6.0f;
+float Roll_P_GAIN = 1.3f, Roll_I_GAIN = 0.03f, Roll_D_GAIN = 6.0f;
+float Yaw_P_GAIN = 4.0f, Yaw_I_GAIN = 0.02f, Yaw_D_GAIN = 0.0f;
 
 float PID_Pitch_error = 0, PID_Roll_error = 0, PID_Yaw_error = 0;
 float AL_Pitch = 0, AL_Roll = 0;
@@ -522,7 +522,9 @@ int main(void)
 	  while (!(TIM3->SR & TIM_SR_UIF)) {}
 	  TIM3->SR &= ~TIM_SR_UIF;
 
-	  float data[14] = {Pitch_angle, Roll_angle, Yaw_channel, Trottle_channel, Gyro_Pitch_rate, Gyro_Roll_rate, Gyro_Yaw_rate, ESC_1_Pulse,
+	  float volts = Read_voltage();
+
+	  float data[14] = {volts, Roll_angle, Yaw_channel, Trottle_channel, Gyro_Pitch_rate, Gyro_Roll_rate, Gyro_Yaw_rate, ESC_1_Pulse,
 			  ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
 
 	  if (tx_ready) {
@@ -637,17 +639,19 @@ int main(void)
 		  if(ESC_4_Pulse > 2000) ESC_4_Pulse = 2000;
 
 
-		  Com_Voltage = Com_Voltage * 0.8 + Read_voltage() * 0.2;
+		  Com_Voltage = Com_Voltage * 0.8f + Read_voltage() * 0.2f;
+		  float correction_factor = voltage_max/Com_Voltage;
 
-		  if(Com_Voltage < 13 && Com_Voltage > 10){
-
-			  ESC_1_Pulse += ESC_1_Pulse * (Com_Voltage * 0.08f);
-			  ESC_2_Pulse += ESC_2_Pulse * (Com_Voltage * 0.08f);
-			  ESC_3_Pulse += ESC_3_Pulse * (Com_Voltage * 0.08f);
-			  ESC_4_Pulse += ESC_4_Pulse * (Com_Voltage * 0.08f);
+		  if (correction_factor > 1.26f) {
+			  correction_factor = 1.26f;
+			  Set_LED_Colour(RED);
 		  }
+		  else if (correction_factor < 1.0f) correction_factor = 1.0f;
 
-		  if(Com_Voltage < 4) Set_LED_Colour(RED);
+		  ESC_1_Pulse += ESC_1_Pulse * correction_factor;
+		  ESC_2_Pulse += ESC_2_Pulse * correction_factor;
+		  ESC_3_Pulse += ESC_3_Pulse * correction_factor;
+		  ESC_4_Pulse += ESC_4_Pulse * correction_factor;
 
 		  if(ESC_1_Pulse < 1100) ESC_1_Pulse = 1100;
 		  if(ESC_2_Pulse < 1100) ESC_2_Pulse = 1100;
