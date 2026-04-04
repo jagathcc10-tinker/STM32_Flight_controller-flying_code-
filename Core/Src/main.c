@@ -648,10 +648,10 @@ int main(void)
 		  }
 		  else if (correction_factor < 1.0f) correction_factor = 1.0f;
 
-		  ESC_1_Pulse += ESC_1_Pulse * correction_factor;
-		  ESC_2_Pulse += ESC_2_Pulse * correction_factor;
-		  ESC_3_Pulse += ESC_3_Pulse * correction_factor;
-		  ESC_4_Pulse += ESC_4_Pulse * correction_factor;
+		  ESC_1_Pulse *= correction_factor;
+		  ESC_2_Pulse *= correction_factor;
+		  ESC_3_Pulse *= correction_factor;
+		  ESC_4_Pulse *= correction_factor;
 
 		  if(ESC_1_Pulse < 1100) ESC_1_Pulse = 1100;
 		  if(ESC_2_Pulse < 1100) ESC_2_Pulse = 1100;
