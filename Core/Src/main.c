@@ -524,8 +524,8 @@ int main(void)
 	  while (!(TIM3->SR & TIM_SR_UIF)) {}
 	  TIM3->SR &= ~TIM_SR_UIF;
 
-	  float data[14] = {Roll_P_GAIN, Roll_D_GAIN, Yaw_channel, Trottle_channel, Pitch_channel, Roll_channel, Gyro_Yaw_rate, ESC_1_Pulse,
-			  ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
+	  float data[14] = {Roll_D_Out, Roll_D_GAIN, Gyro_Roll_rate, Pitch_D_Out, Pitch_D_GAIN, Gyro_Pitch_rate, Trottle_channel, 0,
+			  0, 0, 0, 0, 0, 0};
 
 	  if (tx_ready) {
 	          prepare_packet(data);
@@ -600,8 +600,9 @@ int main(void)
 	  Pitch_I_Out += Pitch_I_GAIN * PID_Pitch_error;
 	  if(Pitch_I_Out > Pitch_I_Max) Pitch_I_Out = Pitch_I_Max;
 	  else if(Pitch_I_Out < Pitch_I_Max * -1) Pitch_I_Out = Pitch_I_Max * -1;
+	  Pitch_D_Out = Pitch_D_GAIN * (PID_Pitch_error - Pitch_Prv_Offset);
 
-	  Pitch_Out = Pitch_P_GAIN * PID_Pitch_error + Pitch_I_Out + Pitch_D_GAIN * (PID_Pitch_error - Pitch_Prv_Offset);
+	  Pitch_Out = Pitch_P_GAIN * PID_Pitch_error + Pitch_I_Out + Pitch_D_Out;
 	  if(Pitch_Out > Pitch_Max_Out) Pitch_Out = Pitch_Max_Out;
 	  else if(Pitch_Out < Pitch_Max_Out * -1) Pitch_Out = Pitch_Max_Out * -1;
 
@@ -611,8 +612,9 @@ int main(void)
 	  Roll_I_Out += Roll_I_GAIN * PID_Roll_error;
 	  if(Roll_I_Out > Roll_I_Max) Roll_I_Out = Roll_I_Max;
 	  else if(Roll_I_Out < Roll_I_Max * -1) Roll_I_Out = Roll_I_Max * -1;
+	  Roll_D_Out = Roll_D_GAIN * (PID_Roll_error - Roll_Prv_Offset);
 
-	  Roll_Out = Roll_P_GAIN * PID_Roll_error + Roll_I_Out + Roll_D_GAIN * (PID_Roll_error - Roll_Prv_Offset);
+	  Roll_Out = Roll_P_GAIN * PID_Roll_error + Roll_I_Out + Roll_D_Out;
 	  if(Roll_Out > Roll_Max_Out) Roll_Out = Roll_Max_Out;
 	  else if(Roll_Out < Roll_Max_Out * -1) Roll_Out = Roll_Max_Out * -1;
 
