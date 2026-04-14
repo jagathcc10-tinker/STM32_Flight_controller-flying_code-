@@ -124,7 +124,7 @@ float Yaw_P_Out = 0, Yaw_I_Out = 0, Yaw_D_Out = 0;
 float P_roll_max = 1.5, P_roll_min = 0.5;
 float D_roll_max = 12, D_roll_min = 3;
 
-float Com_Voltage = 0;
+float Com_Voltage = 0, voltage_max = 12.6f, voltage_min = 10.0f;
 
 float Pitch_P_GAIN = 1.2, Pitch_I_GAIN = 0.025, Pitch_D_GAIN = 8;
 float Roll_P_GAIN = 1.2, Roll_I_GAIN = 0.025, Roll_D_GAIN = 8;
@@ -650,18 +650,20 @@ int main(void)
 		  if(ESC_3_Pulse > 2000) ESC_3_Pulse = 2000;
 		  if(ESC_4_Pulse > 2000) ESC_4_Pulse = 2000;
 
-	//
-		 // Com_Voltage = Com_Voltage * 0.8 + Read_voltage() * 0.2;
-	//
-	//	  if(Com_Voltage < 13 && Com_Voltage > 10){
-	//
-	//		  ESC_1_Pulse += ESC_1_Pulse * (Com_Voltage * 0.08f);
-	//		  ESC_2_Pulse += ESC_2_Pulse * (Com_Voltage * 0.08f);
-	//		  ESC_3_Pulse += ESC_3_Pulse * (Com_Voltage * 0.08f);
-	//		  ESC_4_Pulse += ESC_4_Pulse * (Com_Voltage * 0.08f);
-	//	  }
-	//
-		//  if(Com_Voltage < 4) Set_LED_Colour(RED);
+
+		  Com_Voltage = Com_Voltage * 0.8f + Read_voltage() * 0.2f;
+		  float correction_factor = voltage_max/Com_Voltage;
+
+		  if (correction_factor > 1.26f) {
+			  correction_factor = 1.26f;
+			  Set_LED_Colour(RED);
+		  }
+		  else if (correction_factor < 1.0f) correction_factor = 1.0f;
+
+		  ESC_1_Pulse *= correction_factor;
+		  ESC_2_Pulse *= correction_factor;
+		  ESC_3_Pulse *= correction_factor;
+		  ESC_4_Pulse *= correction_factor;
 
 		  if(ESC_1_Pulse < 1100) ESC_1_Pulse = 1100;
 		  if(ESC_2_Pulse < 1100) ESC_2_Pulse = 1100;
