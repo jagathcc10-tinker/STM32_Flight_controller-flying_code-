@@ -70,6 +70,11 @@
 #define CYAN    GREEN + BLUE
 #define WHITE   RED + GREEN + BLUE
 
+#define DEG_TO_RAD M_PI/180
+#define RAD_TO_DEG 1/DEG_TO_RAD
+
+#define Loop_speed 250
+#define TIM3_prescaler ((1 / Loop_speed) * 1000000) - 1
 
 typedef struct __attribute__((packed)) {
     uint8_t  header;     // optional sync byte
@@ -114,22 +119,28 @@ uint16_t Trottle_Out;
 float Pitch_Offset = 0, Roll_Offset = 0, Yaw_Offset = 0;
 
 float Pitch_Rate_Prv_Offset = 0, Roll_Rate_Prv_Offset = 0, Yaw_Rate_Prv_Offset = 0;
-int16_t Pitch_Max_Out = 400, Roll_Max_Out = 400, Yaw_Max_Out = 400;
-int16_t Pitch_I_Max = 300, Roll_I_Max = 300, Yaw_I_Max = 200;
+const int16_t Pitch_Max_Out = 400, Roll_Max_Out = 400, Yaw_Max_Out = 400;
+const int16_t Pitch_I_Max = 300, Roll_I_Max = 300, Yaw_I_Max = 200;
 uint16_t ESC_1_Pulse = 0, ESC_2_Pulse = 0, ESC_3_Pulse = 0, ESC_4_Pulse = 0;
 
 float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
 float Roll_P_Out = 0, Roll_I_Out = 0, Roll_D_Out = 0;
 float Yaw_P_Out = 0, Yaw_I_Out = 0, Yaw_D_Out = 0;
-float P_roll_max = 1.5, P_roll_min = 0.5;
-float D_roll_max = 12, D_roll_min = 3;
+const float P_roll_max = 1.5f, P_roll_min = 0.5f;
+const float D_roll_max = 12.0f, D_roll_min = 3.0f;
 
-float Com_Voltage = 0, voltage_max = 12.6f, voltage_min = 10.0f;
+const float voltage_max = 12.6f, voltage_min = 10.0f;
+float Com_Voltage = 0;
 
 float Pitch_P_GAIN = 1.2, Pitch_I_GAIN = 0.025, Pitch_D_GAIN = 8;
 float Roll_P_GAIN = 1.2, Roll_I_GAIN = 0.025, Roll_D_GAIN = 8;
 float Yaw_P_GAIN = 4, Yaw_I_GAIN = 0.02, Yaw_D_GAIN = 0;
-float Alpha = 0.7f;
+
+const float D_gain_Alpha_roll = 0.7f, D_gain_Alpha_pitch = 0.7f;
+const float Gyro_comp_Alpha = 0.7f;
+const float IMU_comp_Alpha = 0.999f;
+
+const float Gyro_unit = 65.5f;
 
 float PID_Pitch_error = 0, PID_Roll_error = 0, PID_Yaw_error = 0;
 float AL_Pitch = 0, AL_Roll = 0;
@@ -353,30 +364,30 @@ void Get_IMU_Data(void){
 	Gyropitch_Raw -= GyroY_Cal;
 	Gyroyaw_Raw -= GyroZ_Cal;
 
-	Gyro_Roll_rate = (Gyro_Roll_rate * 0.7f) + ((Gyroroll_Raw/65.5) * 0.3f);
-	Gyro_Pitch_rate = (Gyro_Pitch_rate * 0.7f) - ((Gyropitch_Raw/65.5) * 0.3f);
-	Gyro_Yaw_rate = (Gyro_Yaw_rate * 0.7f) + ((Gyroyaw_Raw/65.5) * 0.3f);
+	Gyro_Roll_rate = (Gyro_Roll_rate * Gyro_comp_Alpha) + ((Gyroroll_Raw/Gyro_unit) * (1 - Gyro_comp_Alpha));
+	Gyro_Pitch_rate = (Gyro_Pitch_rate * Gyro_comp_Alpha) - ((Gyropitch_Raw/Gyro_unit) * (1 - Gyro_comp_Alpha));
+	Gyro_Yaw_rate = (Gyro_Yaw_rate * Gyro_comp_Alpha) + ((Gyroyaw_Raw/Gyro_unit) * (1 - Gyro_comp_Alpha));
 
-	Roll_angle += (float) Gyroroll_Raw*0.0000611f;
-	Pitch_angle += (float) Gyropitch_Raw*-0.0000611f;
+	Roll_angle += (float) Gyroroll_Raw/ (Gyro_unit * Loop_speed);
+	Pitch_angle += (float) Gyropitch_Raw/ -(Gyro_unit * Loop_speed);
 
-	Pitch_angle -= Roll_angle*sin(Gyroyaw_Raw*-0.000001066f);
-	Roll_angle += Pitch_angle*sin(Gyroyaw_Raw*-0.000001066f);
+	Pitch_angle -= Roll_angle*sin((Gyroyaw_Raw/-(Gyro_unit * Loop_speed)) * DEG_TO_RAD);
+	Roll_angle += Pitch_angle*sin((Gyroyaw_Raw/-(Gyro_unit * Loop_speed)) * DEG_TO_RAD);
 
 	acc_total_vector = sqrt((AccX_Raw * AccX_Raw)+(AccY_Raw * AccY_Raw)+(AccZ_Raw * AccZ_Raw));
 
 	if(abs(AccX_Raw) < acc_total_vector){
-		Acc_Pitch = asin((float)AccX_Raw/acc_total_vector)*57.296;
+		Acc_Pitch = asin((float)AccX_Raw/acc_total_vector)*RAD_TO_DEG;
 	}
 	if(abs(AccY_Raw) < acc_total_vector){
-		Acc_Roll = asin((float)AccY_Raw/acc_total_vector)*57.296;
+		Acc_Roll = asin((float)AccY_Raw/acc_total_vector)*RAD_TO_DEG;
 	}
 
 	Acc_Roll -= -2.92;
 	Acc_Pitch -= -0.09;
 
-	Pitch_angle = (Pitch_angle * 0.9990f) + (Acc_Pitch * 0.001f);
-	Roll_angle = (Roll_angle * 0.9990f) + (Acc_Roll * 0.001f);
+	Pitch_angle = (Pitch_angle * IMU_comp_Alpha) + (Acc_Pitch * (1 - IMU_comp_Alpha));
+	Roll_angle = (Roll_angle * IMU_comp_Alpha) + (Acc_Roll * (1 - IMU_comp_Alpha));
 }
 
 void Check_IMU_Output(void){
@@ -604,7 +615,7 @@ int main(void)
 	  Pitch_I_Out += Pitch_I_GAIN * PID_Pitch_error;
 	  if(Pitch_I_Out > Pitch_I_Max) Pitch_I_Out = Pitch_I_Max;
 	  else if(Pitch_I_Out < Pitch_I_Max * -1) Pitch_I_Out = Pitch_I_Max * -1;
-	  Pitch_D_Out = (Pitch_D_Out * Alpha) + (Pitch_D_GAIN * (Gyro_Pitch_rate - Pitch_Rate_Prv_Offset)) * (1.0f - Alpha);
+	  Pitch_D_Out = (Pitch_D_Out * D_gain_Alpha_pitch) + (Pitch_D_GAIN * (Gyro_Pitch_rate - Pitch_Rate_Prv_Offset)) * (1.0f - D_gain_Alpha_pitch);
 
 	  Pitch_Out = Pitch_P_GAIN * PID_Pitch_error + Pitch_I_Out + Pitch_D_Out;
 	  if(Pitch_Out > Pitch_Max_Out) Pitch_Out = Pitch_Max_Out;
@@ -616,7 +627,7 @@ int main(void)
 	  Roll_I_Out += Roll_I_GAIN * PID_Roll_error;
 	  if(Roll_I_Out > Roll_I_Max) Roll_I_Out = Roll_I_Max;
 	  else if(Roll_I_Out < Roll_I_Max * -1) Roll_I_Out = Roll_I_Max * -1;
-	  Roll_D_Out = (Roll_D_Out * Alpha) + (Roll_D_GAIN * (Gyro_Roll_rate - Roll_Rate_Prv_Offset)) * (1.0f - Alpha);
+	  Roll_D_Out = (Roll_D_Out * D_gain_Alpha_roll) + (Roll_D_GAIN * (Gyro_Roll_rate - Roll_Rate_Prv_Offset)) * (1.0f - D_gain_Alpha_roll);
 
 	  Roll_Out = Roll_P_GAIN * PID_Roll_error + Roll_I_Out + Roll_D_Out;
 	  if(Roll_Out > Roll_Max_Out) Roll_Out = Roll_Max_Out;
@@ -892,7 +903,7 @@ static void MX_TIM3_Init(void)
   htim3.Instance = TIM3;
   htim3.Init.Prescaler = 99;
   htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim3.Init.Period = 3999;
+  htim3.Init.Period = TIM3_prescaler;
   htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
   if (HAL_TIM_Base_Init(&htim3) != HAL_OK)
