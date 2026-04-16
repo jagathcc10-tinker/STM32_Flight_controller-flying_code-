@@ -70,11 +70,11 @@
 #define CYAN    GREEN + BLUE
 #define WHITE   RED + GREEN + BLUE
 
-#define DEG_TO_RAD M_PI/180
-#define RAD_TO_DEG 1/DEG_TO_RAD
+#define DEG_TO_RAD (M_PI/180)
+#define RAD_TO_DEG (180/M_PI)
 
 #define Loop_speed 250
-#define TIM3_prescaler ((1 / Loop_speed) * 1000000) - 1
+#define TIM3_preset ((1000000 / Loop_speed) - 1)
 
 typedef struct __attribute__((packed)) {
     uint8_t  header;     // optional sync byte
@@ -535,9 +535,10 @@ int main(void)
 
 	  while (!(TIM3->SR & TIM_SR_UIF)) {}
 	  TIM3->SR &= ~TIM_SR_UIF;
+	  loop_counter++;
 
-	  float data[14] = {Roll_D_Out, Roll_D_GAIN, Gyro_Roll_rate, Pitch_D_Out, Pitch_D_GAIN, Gyro_Pitch_rate, Trottle_channel, 0,
-			  0, 0, 0, 0, 0, 0};
+	  float data[14] = {Roll_D_Out, Roll_angle, Gyro_Roll_rate, Pitch_D_Out, Pitch_angle, Gyro_Pitch_rate, Trottle_channel, loop_counter,
+			  DEG_TO_RAD, RAD_TO_DEG, TIM3_preset, 0, 0, 0};
 
 	  if (tx_ready) {
 	          prepare_packet(data);
@@ -903,11 +904,11 @@ static void MX_TIM3_Init(void)
   htim3.Instance = TIM3;
   htim3.Init.Prescaler = 99;
   htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim3.Init.Period = TIM3_prescaler;
+  htim3.Init.Period = TIM3_preset;
   htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
   if (HAL_TIM_Base_Init(&htim3) != HAL_OK)
-  {
+	  {
     Error_Handler();
   }
   sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
