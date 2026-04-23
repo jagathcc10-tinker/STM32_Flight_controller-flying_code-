@@ -142,7 +142,7 @@ const float D_gain_Alpha_roll = 0.7f, D_gain_Alpha_pitch = 0.7f;
 const float Gyro_comp_Alpha = 0.7f;
 const float IMU_comp_Alpha = 0.999f;
 
-const float Gyro_unit = 65.5f;
+const float Gyro_unit = (1.0f/65.5f);
 
 float PID_Pitch_error = 0, PID_Roll_error = 0, PID_Yaw_error = 0;
 float AL_Pitch = 0, AL_Roll = 0;
@@ -339,7 +339,7 @@ void Gyro_calibration(void){
 	 Set_LED_Colour(YELLOW);
 }
 
-void Get_IMU_Data(void){
+void Get_IMU_Data(float dt){
 
 	int16_t AccX_Raw = 0, AccY_Raw = 0, AccZ_Raw = 0;	//variables to store accelerometer raw data
 	int16_t Gyroroll_Raw = 0, Gyropitch_Raw = 0, Gyroyaw_Raw = 0;//variables to store gyroscope raw
@@ -366,15 +366,15 @@ void Get_IMU_Data(void){
 	Gyropitch_Raw -= GyroY_Cal;
 	Gyroyaw_Raw -= GyroZ_Cal;
 
-	Gyro_Roll_rate = (Gyro_Roll_rate * Gyro_comp_Alpha) + ((Gyroroll_Raw/Gyro_unit) * (1 - Gyro_comp_Alpha));
-	Gyro_Pitch_rate = (Gyro_Pitch_rate * Gyro_comp_Alpha) - ((Gyropitch_Raw/Gyro_unit) * (1 - Gyro_comp_Alpha));
-	Gyro_Yaw_rate = (Gyro_Yaw_rate * Gyro_comp_Alpha) + ((Gyroyaw_Raw/Gyro_unit) * (1 - Gyro_comp_Alpha));
+	Gyro_Roll_rate = (Gyro_Roll_rate * Gyro_comp_Alpha) + ((Gyroroll_Raw*Gyro_unit) * (1 - Gyro_comp_Alpha));
+	Gyro_Pitch_rate = (Gyro_Pitch_rate * Gyro_comp_Alpha) - ((Gyropitch_Raw*Gyro_unit) * (1 - Gyro_comp_Alpha));
+	Gyro_Yaw_rate = (Gyro_Yaw_rate * Gyro_comp_Alpha) + ((Gyroyaw_Raw*Gyro_unit) * (1 - Gyro_comp_Alpha));
 
-	Roll_angle += (float) Gyroroll_Raw/ (Gyro_unit * Loop_speed);
-	Pitch_angle += (float) Gyropitch_Raw/ -(Gyro_unit * Loop_speed);
+	Roll_angle += (float) Gyroroll_Raw* (Gyro_unit * dt);
+	Pitch_angle += (float) Gyropitch_Raw* -(Gyro_unit * dt);
 
-	Pitch_angle -= Roll_angle*sin((Gyroyaw_Raw/-(Gyro_unit * Loop_speed)) * DEG_TO_RAD);
-	Roll_angle += Pitch_angle*sin((Gyroyaw_Raw/-(Gyro_unit * Loop_speed)) * DEG_TO_RAD);
+	Pitch_angle -= Roll_angle*sin((Gyroyaw_Raw*-(Gyro_unit * dt)) * DEG_TO_RAD);
+	Roll_angle += Pitch_angle*sin((Gyroyaw_Raw*-(Gyro_unit * dt)) * DEG_TO_RAD);
 
 	acc_total_vector = sqrt((AccX_Raw * AccX_Raw)+(AccY_Raw * AccY_Raw)+(AccZ_Raw * AccZ_Raw));
 
@@ -541,8 +541,9 @@ int main(void)
 	  Timer2 = TIM2->CNT;
 	  loop_timer = Timer2- Timer2_prev;
 	  Timer2_prev = Timer2;
+	  float dt = (float) loop_timer/1000.0f
 
-	  float data[14] = {Roll_D_Out, Roll_angle, Gyro_Roll_rate, Pitch_D_Out, Pitch_angle, Gyro_Pitch_rate, Trottle_channel, loop_timer,
+	  float data[14] = {Roll_D_Out, Roll_angle, Gyro_Roll_rate, Pitch_D_Out, Pitch_angle, Gyro_Pitch_rate, Trottle_channel, dt,
 			  	  	  	  0, 0, 0, 0, 0, 0};
 
 	  if (tx_ready) {
@@ -555,7 +556,7 @@ int main(void)
 		  Set_LED_Colour(BLUE);
 	  }
 
-	  Get_IMU_Data();
+	  Get_IMU_Data(dt);
 
 	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Trottle_channel < 1050){
 		  Start = 2;
