@@ -73,7 +73,7 @@
 #define DEG_TO_RAD (M_PI/180)
 #define RAD_TO_DEG (180/M_PI)
 
-#define Loop_speed 250
+#define Loop_speed 8000
 #define TIM3_preset ((1000000 / Loop_speed) - 1)
 
 typedef struct __attribute__((packed)) {
@@ -108,6 +108,8 @@ int32_t GyroX_Cal, GyroY_Cal, GyroZ_Cal;	//variable to store gyroscope calibrati
 uint16_t loop_counter = 0;
 uint8_t toggle = 0;
 uint8_t Start = 0;
+uint32_t Timer2 = 0, Timer2_prev = 0;
+uint16_t loop_timer = 0;
 //static uint32_t last = 0;
 
 uint8_t ibus_buffer[IBUS_BUFFER_SIZE];  // Circular buffer for DMA reception
@@ -535,10 +537,13 @@ int main(void)
 
 	  while (!(TIM3->SR & TIM_SR_UIF)) {}
 	  TIM3->SR &= ~TIM_SR_UIF;
-	  loop_counter++;
 
-	  float data[14] = {Roll_D_Out, Roll_angle, Gyro_Roll_rate, Pitch_D_Out, Pitch_angle, Gyro_Pitch_rate, Trottle_channel, loop_counter,
-			  DEG_TO_RAD, RAD_TO_DEG, TIM3_preset, 0, 0, 0};
+	  Timer2 = TIM2->CNT;
+	  loop_timer = Timer2- Timer2_prev;
+	  Timer2_prev = Timer2;
+
+	  float data[14] = {Roll_D_Out, Roll_angle, Gyro_Roll_rate, Pitch_D_Out, Pitch_angle, Gyro_Pitch_rate, Trottle_channel, loop_timer,
+			  	  	  	  0, 0, 0, 0, 0, 0};
 
 	  if (tx_ready) {
 	          prepare_packet(data);
