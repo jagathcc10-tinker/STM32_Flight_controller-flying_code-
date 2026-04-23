@@ -172,7 +172,7 @@ void Find_ICM20948(void);	//function to find gyro using who am I
 void ICM20948_Setup(void);	//setup function for ICM20948 to set gyro and acc sensitivity and range
 void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 reads
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
-void Get_IMU_Data(void);
+void Get_IMU_Data(float);
 static inline float Read_voltage(void);
 static inline void Set_LED_Colour(uint8_t colour);
 void Check_IMU_Output(void);
@@ -394,7 +394,7 @@ void Get_IMU_Data(float dt){
 
 void Check_IMU_Output(void){
 
-	Get_IMU_Data();
+	Get_IMU_Data((1/Loop_speed));
 	Roll_angle = Acc_Roll;
 	Pitch_angle = Acc_Pitch;
 
@@ -402,7 +402,7 @@ void Check_IMU_Output(void){
 
 		while(Pitch_angle < -10 || Pitch_angle > 10 || Pitch_angle == 0 || Roll_angle < -10 || Roll_angle > 10 || Roll_angle == 0 || Gyro_Yaw_rate < -1 || Gyro_Yaw_rate > 1 || Gyro_Yaw_rate == 0){
 
-			Get_IMU_Data();
+			Get_IMU_Data((1/Loop_speed));
 			Roll_angle = Acc_Roll;
 			Pitch_angle = Acc_Pitch;
 
@@ -524,7 +524,7 @@ int main(void)
   HAL_Delay(10);
   Com_Voltage = Read_voltage();
 
-  Get_IMU_Data();
+  Get_IMU_Data((1/Loop_speed));
   Roll_angle = Acc_Roll;
   Pitch_angle = Acc_Pitch;
 
@@ -541,7 +541,7 @@ int main(void)
 	  Timer2 = TIM2->CNT;
 	  loop_timer = Timer2- Timer2_prev;
 	  Timer2_prev = Timer2;
-	  float dt = (float) loop_timer/1000.0f
+	  float dt = (float) loop_timer/1000000.0f;
 
 	  float data[14] = {Roll_D_Out, Roll_angle, Gyro_Roll_rate, Pitch_D_Out, Pitch_angle, Gyro_Pitch_rate, Trottle_channel, dt,
 			  	  	  	  0, 0, 0, 0, 0, 0};
