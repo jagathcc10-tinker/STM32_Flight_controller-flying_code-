@@ -73,7 +73,7 @@
 #define DEG_TO_RAD (M_PI/180)
 #define RAD_TO_DEG (180/M_PI)
 
-#define Loop_speed 8000
+#define Loop_speed 250
 #define TIM3_preset ((1000000 / Loop_speed) - 1)
 
 typedef struct __attribute__((packed)) {
