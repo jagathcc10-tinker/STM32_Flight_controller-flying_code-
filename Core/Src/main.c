@@ -33,6 +33,14 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+
+/*--------------------
+  TUNABLE DEFINITIONS
+  --------------------*/
+#define Loop_speed                  250     //Variable loop rate (250hz / loops per second)
+#define ICM20948_GYRO_500ds 		0x03	//gyro configuration register value to be set for 500ds max range and 65.5 per degree per second
+#define ICM20948_ACC_8g 			0x05	//accelerometer configuration register value to be set for 8g max range and 4096 per g
+
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
 #define ICM20948_I2C_ADDRESS        0xEA	//The value of who am i register expected for ICM20948
 #define ICM20948_USER_CONTROL   	0x03	//User control register contains the I2C disable bit
@@ -49,8 +57,6 @@
 // ICM20948 definition of bits to be set
 #define ICM20948_I2C_DISABLE		0x10	//value to disable I2C
 #define ICM20948_WAKE				0x01	//value to reset sleep bit
-#define ICM20948_GYRO_500ds 		0x03	//gyro configuration register value to be set for 500ds max range and 65.5 per degree per second
-#define ICM20948_ACC_8g 			0x05	//accelerometer configuration register value to be set for 8g max range and 4096 per g
 #define ICM20948_BANK_0 			0x00	//user bank register value to access bank 0
 #define ICM20948_BANK_1 			0x10	//user bank register value to access bank 1
 #define ICM20948_BANK_2 			0x20	//user bank register value to access bank 2
@@ -73,8 +79,11 @@
 #define DEG_TO_RAD (M_PI/180)
 #define RAD_TO_DEG (180/M_PI)
 
-#define Loop_speed 250
 #define TIM3_preset ((1000000 / Loop_speed) - 1)
+
+/*--------------------
+  TYPE DEFINITIONS
+  --------------------*/
 
 typedef struct __attribute__((packed)) {
     uint8_t  header;     // optional sync byte
@@ -99,60 +108,107 @@ TIM_HandleTypeDef htim3;
 
 UART_HandleTypeDef huart1;
 UART_HandleTypeDef huart2;
+
 DMA_HandleTypeDef hdma_usart1_rx;
 DMA_HandleTypeDef hdma_usart2_tx;
 
 /* USER CODE BEGIN PV */
-uint8_t Current_Bank;	//variable to store the current bank value
-int32_t GyroX_Cal, GyroY_Cal, GyroZ_Cal;	//variable to store gyroscope calibration data
-uint16_t loop_counter = 0;
-uint8_t toggle = 0;
-uint8_t Start = 0;
-uint32_t Timer2 = 0, Timer2_prev = 0;
-uint16_t loop_timer = 0;
-//static uint32_t last = 0;
 
-uint8_t ibus_buffer[IBUS_BUFFER_SIZE];  // Circular buffer for DMA reception
-volatile uint8_t tx_ready = 1;
-
-uint16_t Pitch_channel = 0, Roll_channel = 0, Trottle_channel = 0, Yaw_channel = 0, Channel_5, Channel_6;
-float Pitch_Out, Roll_Out, Yaw_Out;
-uint16_t Trottle_Out;
-float Pitch_Offset = 0, Roll_Offset = 0, Yaw_Offset = 0;
-
-float Pitch_Rate_Prv_Offset = 0, Roll_Rate_Prv_Offset = 0, Yaw_Rate_Prv_Offset = 0;
+/*--------------------
+  TUNABLE VARIABLES
+  --------------------*/
+// PID maximums
 const int16_t Pitch_Max_Out = 400, Roll_Max_Out = 400, Yaw_Max_Out = 400;
-const int16_t Pitch_I_Max = 300, Roll_I_Max = 300, Yaw_I_Max = 200;
-uint16_t ESC_1_Pulse = 0, ESC_2_Pulse = 0, ESC_3_Pulse = 0, ESC_4_Pulse = 0;
+const int16_t Pitch_I_Max = 300,   Roll_I_Max = 300,   Yaw_I_Max = 200;
 
-float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
-float Roll_P_Out = 0, Roll_I_Out = 0, Roll_D_Out = 0;
-float Yaw_P_Out = 0, Yaw_I_Out = 0, Yaw_D_Out = 0;
-const float P_roll_max = 1.5f, P_roll_min = 0.5f;
+// P, I, D tuning max and min (temporary only used while PID tuning)
+const float P_roll_max = 1.5f,  P_roll_min = 0.5f;
 const float D_roll_max = 12.0f, D_roll_min = 3.0f;
 
-const float voltage_max = 12.6f, voltage_min = 10.0f;
-float Com_Voltage = 0;
+// PID Gains
+float Pitch_P_GAIN = 1.2f, Pitch_I_GAIN = 0.025f, Pitch_D_GAIN = 8.0f;
+float Roll_P_GAIN = 1.2f,  Roll_I_GAIN = 0.025f,  Roll_D_GAIN = 8.0f;
+float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 0.0f;
 
-float Pitch_P_GAIN = 1.2, Pitch_I_GAIN = 0.025, Pitch_D_GAIN = 8;
-float Roll_P_GAIN = 1.2, Roll_I_GAIN = 0.025, Roll_D_GAIN = 8;
-float Yaw_P_GAIN = 4, Yaw_I_GAIN = 0.02, Yaw_D_GAIN = 0;
-
+// Alpha and filter
 const float D_gain_Alpha_roll = 0.7f, D_gain_Alpha_pitch = 0.7f;
 const float Gyro_comp_Alpha = 0.7f;
 const float IMU_comp_Alpha = 0.999f;
+const float kp = 0.5f; // Mahony filter acc trust
 
+// Gyro sensitivity and range
 const float Gyro_unit = (1.0f/65.5f);
 
-float PID_Pitch_error = 0, PID_Roll_error = 0, PID_Yaw_error = 0;
-float AL_Pitch = 0, AL_Roll = 0;
+/*--------------------
+  GENERAL VARIABLES
+  --------------------*/
+uint16_t loop_counter = 0;
+uint8_t  toggle = 0;
+uint8_t  Start = 0;
 
-//float Final_Pitch = 0, Final_Roll = 0;
+/*--------------------
+  VOLTAGE VARIABLES
+  --------------------*/
+const float voltage_max = 12.6f, voltage_min = 10.0f;
+float       Com_Voltage = 0;
+
+/*--------------------
+  SPI VARIABLES
+  --------------------*/
+uint8_t Current_Bank;	//variable to store the current bank value
+
+/*--------------------
+  UART VARIABLES
+  --------------------*/
+// Uart 1
+uint8_t ibus_buffer[IBUS_BUFFER_SIZE]; // Circular buffer for DMA reception
+
+// Uart 2
+volatile uint8_t tx_ready = 1;
+
+/*--------------------
+  TIMER VARIABLES
+  --------------------*/
+// Timer 2
+uint32_t Timer2 = 0, Timer2_prev = 0;
+uint16_t loop_timer = 0;
+
+/*--------------------
+  RECIEVER CHANNEL VARIABLES
+  --------------------*/
+uint16_t Pitch_channel = 0, Roll_channel = 0, Trottle_channel = 0, Yaw_channel = 0, Channel_5, Channel_6;
+
+/*--------------------
+  ESC VARIABLES
+  --------------------*/
+uint16_t ESC_1_Pulse = 0, ESC_2_Pulse = 0, ESC_3_Pulse = 0, ESC_4_Pulse = 0;
+
+/*--------------------
+  IMU VARIABLES
+  --------------------*/
+// Gyroscope
+float   Pitch_angle = 0, Roll_angle = 0, Yaw_angle = 0;	// pitch roll and yaw data form gyro
+float   Gyro_Pitch_rate = 0, Gyro_Roll_rate = 0, Gyro_Yaw_rate = 0;
+int32_t GyroX_Cal = 0,   GyroY_Cal = 0,  GyroZ_Cal = 0;	//variable to store gyroscope calibration data
+
+// Accelerometer
 float Acc_Pitch = 0, Acc_Roll = 0;	//Pitch and roll data form acc
-float Pitch_angle = 0, Roll_angle = 0; 	// pitch roll and yaw data form gyro
-float Gyro_Pitch_rate = 0, Gyro_Roll_rate = 0, Gyro_Yaw_rate = 0;
 
+// IMU calculations
+float q[4] = {1.0f, 0.0f, 0.0f, 0.0f}; //initialize level quaternions
 
+// PID calculation
+float Pitch_Out = 0, Roll_Out = 0, Yaw_Out = 0;
+
+float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
+float Roll_P_Out = 0,  Roll_I_Out = 0,  Roll_D_Out = 0;
+float Yaw_P_Out = 0,   Yaw_I_Out = 0,   Yaw_D_Out = 0;
+
+float Pitch_Offset = 0,          Roll_Offset = 0,          Yaw_Offset = 0;
+float Pitch_Rate_Prv_Offset = 0, Roll_Rate_Prv_Offset = 0, Yaw_Rate_Prv_Offset = 0;
+float PID_Pitch_error = 0,       PID_Roll_error = 0,       PID_Yaw_error = 0;
+
+float AL_Pitch = 0, AL_Roll = 0;
 
 /* USER CODE END PV */
 
@@ -341,55 +397,85 @@ void Gyro_calibration(void){
 
 void Get_IMU_Data(float dt){
 
-	int16_t AccX_Raw = 0, AccY_Raw = 0, AccZ_Raw = 0;	//variables to store accelerometer raw data
-	int16_t Gyroroll_Raw = 0, Gyropitch_Raw = 0, Gyroyaw_Raw = 0;//variables to store gyroscope raw
+	int16_t ax_raw = 0, ay_raw = 0, az_raw = 0; //variables to store accelerometer raw data
+	float ax = 0, ay = 0, az = 0; // float used for quaternions
+
+	int16_t gx_raw = 0, gy_raw = 0, gz_raw = 0; //variables to store gyroscope raw
+	float gx = 0, gy = 0, gz = 0; //variables to store radian/sec of gyro (used for quaternions)
 
 	uint8_t Data_Array[12];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
 	uint8_t tx_value = ICM20948_ACC_DATA | ICM20948_READ_BIT; //create a variable with register address and read bit (bit 7) set
-
-	float acc_total_vector;	//float variable to store data in g
 
 	GPIOA->BSRR = GPIO_PIN_4 << 16;
 	HAL_SPI_Transmit(&hspi1, &tx_value, 1, HAL_MAX_DELAY);
 	HAL_SPI_Receive(&hspi1, Data_Array, 12, HAL_MAX_DELAY);
 	GPIOA->BSRR = GPIO_PIN_4;
 
-	AccX_Raw = Data_Array[0] << 8 | Data_Array[1];
-	AccY_Raw = Data_Array[2] << 8 | Data_Array[3];
-	AccZ_Raw = Data_Array[4] << 8 | Data_Array[5];
+	ax_raw = Data_Array[0] << 8 | Data_Array[1];
+	ay_raw = Data_Array[2] << 8 | Data_Array[3];
+	az_raw = Data_Array[4] << 8 | Data_Array[5];
 
-	Gyroroll_Raw = Data_Array[6] << 8 | Data_Array[7];
-	Gyropitch_Raw = Data_Array[8] << 8 | Data_Array[9];
-	Gyroyaw_Raw = Data_Array[10] << 8 | Data_Array[11];
+	gx_raw = Data_Array[6]  << 8 | Data_Array[7];
+	gy_raw = Data_Array[8]  << 8 | Data_Array[9];
+	gz_raw = Data_Array[10] << 8 | Data_Array[11];
 
-	Gyroroll_Raw -= GyroX_Cal;
-	Gyropitch_Raw -= GyroY_Cal;
-	Gyroyaw_Raw -= GyroZ_Cal;
+	gx_raw -= GyroX_Cal;
+	gy_raw -= GyroY_Cal;
+	gz_raw -= GyroZ_Cal;
 
-	Gyro_Roll_rate = (Gyro_Roll_rate * Gyro_comp_Alpha) + ((Gyroroll_Raw*Gyro_unit) * (1 - Gyro_comp_Alpha));
-	Gyro_Pitch_rate = (Gyro_Pitch_rate * Gyro_comp_Alpha) - ((Gyropitch_Raw*Gyro_unit) * (1 - Gyro_comp_Alpha));
-	Gyro_Yaw_rate = (Gyro_Yaw_rate * Gyro_comp_Alpha) + ((Gyroyaw_Raw*Gyro_unit) * (1 - Gyro_comp_Alpha));
+	gx = (float)gx_raw * (Gyro_unit*DEG_TO_RAD);
+	gy = (float)gy_raw * (Gyro_unit*DEG_TO_RAD);
+	gz = (float)gz_raw * (Gyro_unit*DEG_TO_RAD);
 
-	Roll_angle += (float) Gyroroll_Raw* (Gyro_unit * dt);
-	Pitch_angle += (float) Gyropitch_Raw* -(Gyro_unit * dt);
+	ax = (float)ax_raw;
+	ay = (float)ay_raw;
+	az = (float)az_raw;
 
-	Pitch_angle -= Roll_angle*sin((Gyroyaw_Raw*-(Gyro_unit * dt)) * DEG_TO_RAD);
-	Roll_angle += Pitch_angle*sin((Gyroyaw_Raw*-(Gyro_unit * dt)) * DEG_TO_RAD);
+	float norm = sqrt(ax*ax + ay*ay + az*az);
+	if (norm == 0) return;
 
-	acc_total_vector = sqrt((AccX_Raw * AccX_Raw)+(AccY_Raw * AccY_Raw)+(AccZ_Raw * AccZ_Raw));
+	ax /= norm;
+	ay /= norm;
+	az /= norm;
 
-	if(abs(AccX_Raw) < acc_total_vector){
-		Acc_Pitch = asin((float)AccX_Raw/acc_total_vector)*RAD_TO_DEG;
-	}
-	if(abs(AccY_Raw) < acc_total_vector){
-		Acc_Roll = asin((float)AccY_Raw/acc_total_vector)*RAD_TO_DEG;
-	}
+    float vx = 2*(q[1]*q[3] - q[0]*q[2]);
+    float vy = 2*(q[0]*q[1] + q[2]*q[3]);
+    float vz =    q[0]*q[0] - q[1]*q[1] - q[2]*q[2] + q[3]*q[3];
 
-	Acc_Roll -= -2.92;
-	Acc_Pitch -= -0.09;
+    float ex = ((ay*vz) - (az*vy));
+    float ey = ((az*vx) - (ax*vz));
+    float ez = ((ax*vy) - (ay*vx));
 
-	Pitch_angle = (Pitch_angle * IMU_comp_Alpha) + (Acc_Pitch * (1 - IMU_comp_Alpha));
-	Roll_angle = (Roll_angle * IMU_comp_Alpha) + (Acc_Roll * (1 - IMU_comp_Alpha));
+    gx += kp*ex;
+    gy += kp*ey;
+    gz += kp*ez;
+
+    float half_dt = 0.5f * dt;
+
+    float qw = q[0];
+    float qx = q[1];
+    float qy = q[2];
+    float qz = q[3];
+
+    q[0] += half_dt * (- qx*gx - qy*gy - qz*gz);
+    q[1] += half_dt * (  qw*gx + qy*gz - qz*gy);
+    q[2] += half_dt * (  qw*gy + qz*gx - qx*gz);
+    q[3] += half_dt * (  qw*gz + qx*gy - qy*gx);
+
+    float norm2 = sqrt(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
+
+    q[0] /= norm2;
+    q[1] /= norm2;
+    q[2] /= norm2;
+    q[3] /= norm2;
+
+    Roll_angle  = (atan2(2*(q[0]*q[1] + q[2]*q[3]), 1 - 2*(q[1]*q[1] + q[2]*q[2]))) * RAD_TO_DEG;
+    Pitch_angle = (asin (2*(q[0]*q[2] + q[3]*q[1]))) * RAD_TO_DEG;
+    Yaw_angle   = (atan2(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
+
+    Gyro_Roll_rate  = Gyro_Roll_rate  * Gyro_comp_Alpha + gx * (1 - Gyro_comp_Alpha);
+    Gyro_Pitch_rate = Gyro_Pitch_rate * Gyro_comp_Alpha + gy * (1 - Gyro_comp_Alpha);
+    Gyro_Yaw_rate   = Gyro_Yaw_rate   * Gyro_comp_Alpha + gz * (1 - Gyro_comp_Alpha);
 }
 
 void Check_IMU_Output(void){
@@ -397,7 +483,6 @@ void Check_IMU_Output(void){
 	Get_IMU_Data((1/Loop_speed));
 	Roll_angle = Acc_Roll;
 	Pitch_angle = Acc_Pitch;
-
 	for(int i = 0; i < 99; i++){
 
 		while(Pitch_angle < -10 || Pitch_angle > 10 || Pitch_angle == 0 || Roll_angle < -10 || Roll_angle > 10 || Roll_angle == 0 || Gyro_Yaw_rate < -1 || Gyro_Yaw_rate > 1 || Gyro_Yaw_rate == 0){
@@ -502,8 +587,6 @@ int main(void)
   Set_ESC_Pulse(2, 1000);
   Set_ESC_Pulse(3, 1000);
   Set_ESC_Pulse(4, 1000);
-
-
 
   for(int i = 0 ; i < 3; i++){
 	  Set_LED_Colour(WHITE);
@@ -654,6 +737,8 @@ int main(void)
 	  Yaw_Rate_Prv_Offset =Gyro_Yaw_rate;
 
 	  if(Start == 2){
+
+		  uint16_t Trottle_Out = 0;
 
 		  if(Trottle_channel > 1800) Trottle_Out = 1800;
 		  else Trottle_Out = Trottle_channel;
