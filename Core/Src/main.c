@@ -431,7 +431,7 @@ void Get_IMU_Data(float dt){
 	ay = (float)ay_raw;
 	az = (float)az_raw;
 
-	float norm = sqrt(ax*ax + ay*ay + az*az);
+	float norm = sqrtf(ax*ax + ay*ay + az*az);
 	if (norm == 0) return;
 
 	ax /= norm;
@@ -462,16 +462,16 @@ void Get_IMU_Data(float dt){
     q[2] += half_dt * (  qw*gy + qz*gx - qx*gz);
     q[3] += half_dt * (  qw*gz + qx*gy - qy*gx);
 
-    float norm2 = sqrt(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
+    float norm2 = sqrtf(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
 
     q[0] /= norm2;
     q[1] /= norm2;
     q[2] /= norm2;
     q[3] /= norm2;
 
-    Roll_angle  = (atan2(2*(q[0]*q[1] + q[2]*q[3]), 1 - 2*(q[1]*q[1] + q[2]*q[2]))) * RAD_TO_DEG;
-    Pitch_angle = (asin (2*(q[0]*q[2] + q[3]*q[1]))) * RAD_TO_DEG;
-    Yaw_angle   = (atan2(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
+    Roll_angle  = (atan2f(2*(q[0]*q[1] + q[2]*q[3]), 1 - 2*(q[1]*q[1] + q[2]*q[2]))) * RAD_TO_DEG;
+    Pitch_angle = (asinf(2.0f * (q[0]*q[2] - q[3]*q[1]))) * RAD_TO_DEG;
+    Yaw_angle   = (atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
 
     Gyro_Roll_rate  = Gyro_Roll_rate  * Gyro_comp_Alpha + gx * (1 - Gyro_comp_Alpha);
     Gyro_Pitch_rate = Gyro_Pitch_rate * Gyro_comp_Alpha + gy * (1 - Gyro_comp_Alpha);
@@ -481,15 +481,11 @@ void Get_IMU_Data(float dt){
 void Check_IMU_Output(void){
 
 	Get_IMU_Data((1/Loop_speed));
-	Roll_angle = Acc_Roll;
-	Pitch_angle = Acc_Pitch;
 	for(int i = 0; i < 99; i++){
 
 		while(Pitch_angle < -10 || Pitch_angle > 10 || Pitch_angle == 0 || Roll_angle < -10 || Roll_angle > 10 || Roll_angle == 0 || Gyro_Yaw_rate < -1 || Gyro_Yaw_rate > 1 || Gyro_Yaw_rate == 0){
 
 			Get_IMU_Data((1/Loop_speed));
-			Roll_angle = Acc_Roll;
-			Pitch_angle = Acc_Pitch;
 
 			Set_LED_Colour(MAGENTA);
 			HAL_Delay(50);
@@ -601,15 +597,11 @@ int main(void)
   HAL_Delay(10);
   Gyro_calibration();
   HAL_Delay(10);
-  Check_IMU_Output();
+  //Check_IMU_Output();
   HAL_Delay(10);
   Check_Receiver_Output();
   HAL_Delay(10);
   Com_Voltage = Read_voltage();
-
-  Get_IMU_Data((1/Loop_speed));
-  Roll_angle = Acc_Roll;
-  Pitch_angle = Acc_Pitch;
 
   /* USER CODE END 2 */
 
@@ -626,7 +618,7 @@ int main(void)
 	  Timer2_prev = Timer2;
 	  float dt = (float) loop_timer/1000000.0f;
 
-	  float data[14] = {Roll_D_Out, Roll_angle, Gyro_Roll_rate, Pitch_D_Out, Pitch_angle, Gyro_Pitch_rate, Trottle_channel, dt,
+	  float data[14] = {Roll_angle, Pitch_angle, Yaw_angle, Gyro_Roll_rate, Gyro_Pitch_rate, Gyro_Yaw_rate, Trottle_channel, dt,
 			  	  	  	  0, 0, 0, 0, 0, 0};
 
 	  if (tx_ready) {
@@ -700,7 +692,6 @@ int main(void)
 		  else if(Yaw_channel < 1492)Yaw_Offset = (Yaw_channel - 1492)*0.3;
 	  }
 
-
 	  PID_Pitch_error = Gyro_Pitch_rate - Pitch_Offset;
 	  Pitch_I_Out += Pitch_I_GAIN * PID_Pitch_error;
 	  if(Pitch_I_Out > Pitch_I_Max) Pitch_I_Out = Pitch_I_Max;
@@ -752,7 +743,6 @@ int main(void)
 		  if(ESC_2_Pulse > 2000) ESC_2_Pulse = 2000;
 		  if(ESC_3_Pulse > 2000) ESC_3_Pulse = 2000;
 		  if(ESC_4_Pulse > 2000) ESC_4_Pulse = 2000;
-
 
 		  Com_Voltage = Com_Voltage * 0.8f + Read_voltage() * 0.2f;
 		  float correction_factor = voltage_max/Com_Voltage;
