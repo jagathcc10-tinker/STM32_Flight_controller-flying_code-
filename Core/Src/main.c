@@ -40,7 +40,9 @@
 #define Loop_speed                  250     //Variable loop rate (250hz / loops per second)
 #define ICM20948_GYRO_500ds 		0x03	//gyro configuration register value to be set for 500ds max range and 65.5 per degree per second
 #define ICM20948_ACC_8g 			0x05	//accelerometer configuration register value to be set for 8g max range and 4096 per g
+#define MAX_STARTUP_TILT			10      //degrees tilt acceptable while starting up
 
+//ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
 #define ICM20948_I2C_ADDRESS        0xEA	//The value of who am i register expected for ICM20948
 #define ICM20948_USER_CONTROL   	0x03	//User control register contains the I2C disable bit
@@ -80,6 +82,9 @@
 #define RAD_TO_DEG (180/M_PI)
 
 #define TIM3_preset ((1000000 / Loop_speed) - 1)
+
+#define ACC_CALL 1U
+#define NOT_ACC_CALL 0U
 
 /*--------------------
   TYPE DEFINITIONS
@@ -222,13 +227,15 @@ static void MX_USART1_UART_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_TIM2_Init(void);
+
 /* USER CODE BEGIN PFP */
+
 void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data);	//SPI write function single byte
 void Find_ICM20948(void);	//function to find gyro using who am I
 void ICM20948_Setup(void);	//setup function for ICM20948 to set gyro and acc sensitivity and range
 void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 reads
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
-void Get_IMU_Data(float);
+void Get_IMU_Data(uint8_t);
 static inline float Read_voltage(void);
 static inline void Set_LED_Colour(uint8_t colour);
 void Check_IMU_Output(void);
@@ -395,7 +402,12 @@ void Gyro_calibration(void){
 	 Set_LED_Colour(YELLOW);
 }
 
-void Get_IMU_Data(float dt){
+void Get_IMU_Data(uint8_t CALL){
+
+	Timer2 = TIM2->CNT;
+	loop_timer = Timer2- Timer2_prev;
+	Timer2_prev = Timer2;
+	float dt = (float) loop_timer/1000000.0f;
 
 	int16_t ax_raw = 0, ay_raw = 0, az_raw = 0; //variables to store accelerometer raw data
 	float ax = 0, ay = 0, az = 0; // float used for quaternions
@@ -423,20 +435,44 @@ void Get_IMU_Data(float dt){
 	gy_raw -= GyroY_Cal;
 	gz_raw -= GyroZ_Cal;
 
-	gx = (float)gx_raw * (Gyro_unit*DEG_TO_RAD);
-	gy = (float)gy_raw * (Gyro_unit*DEG_TO_RAD);
-	gz = (float)gz_raw * (Gyro_unit*DEG_TO_RAD);
+	gx = (float)gx_raw * Gyro_unit;
+	gy = (float)gy_raw * Gyro_unit;
+	gz = (float)gz_raw * Gyro_unit;
+
+    Gyro_Roll_rate  = Gyro_Roll_rate  * Gyro_comp_Alpha + gx * (1 - Gyro_comp_Alpha);
+    Gyro_Pitch_rate = Gyro_Pitch_rate * Gyro_comp_Alpha - gy * (1 - Gyro_comp_Alpha);
+    Gyro_Yaw_rate   = Gyro_Yaw_rate   * Gyro_comp_Alpha - gz * (1 - Gyro_comp_Alpha);
+
+    gx *= DEG_TO_RAD;
+    gy *= DEG_TO_RAD;
+    gz *= DEG_TO_RAD;
 
 	ax = (float)ax_raw;
 	ay = (float)ay_raw;
 	az = (float)az_raw;
 
 	float norm = sqrtf(ax*ax + ay*ay + az*az);
-	if (norm == 0) return;
+	if (norm < 1e-6f) return;
 
 	ax /= norm;
 	ay /= norm;
 	az /= norm;
+
+    Acc_Roll  =  atan2f(ay, az);
+    Acc_Pitch = -asinf(fmaxf(-1.0f, fminf(1.0f, ax)));
+
+	if(CALL == ACC_CALL){
+
+	    float cr = cosf(Acc_Roll  * 0.5f);
+	    float sr = sinf(Acc_Roll  * 0.5f);
+	    float cp = cosf(Acc_Pitch * 0.5f);
+	    float sp = sinf(Acc_Pitch * 0.5f);
+
+	    q[0] =  cr*cp;   // w
+	    q[1] =  sr*cp;   // x
+	    q[2] =  cr*sp;   // y
+	    q[3] = -sr*sp;   // z
+	}
 
     float vx = 2*(q[1]*q[3] - q[0]*q[2]);
     float vy = 2*(q[0]*q[1] + q[2]*q[3]);
@@ -470,22 +506,18 @@ void Get_IMU_Data(float dt){
     q[3] /= norm2;
 
     Roll_angle  = (atan2f(2*(q[0]*q[1] + q[2]*q[3]), 1 - 2*(q[1]*q[1] + q[2]*q[2]))) * RAD_TO_DEG;
-    Pitch_angle = (asinf(2.0f * (q[0]*q[2] - q[3]*q[1]))) * RAD_TO_DEG;
-    Yaw_angle   = (atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
-
-    Gyro_Roll_rate  = Gyro_Roll_rate  * Gyro_comp_Alpha + gx * (1 - Gyro_comp_Alpha);
-    Gyro_Pitch_rate = Gyro_Pitch_rate * Gyro_comp_Alpha + gy * (1 - Gyro_comp_Alpha);
-    Gyro_Yaw_rate   = Gyro_Yaw_rate   * Gyro_comp_Alpha + gz * (1 - Gyro_comp_Alpha);
+    Pitch_angle = -(asinf(2.0f * (q[0]*q[2] - q[3]*q[1]))) * RAD_TO_DEG;
+    Yaw_angle   = -(atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
 }
 
 void Check_IMU_Output(void){
 
-	Get_IMU_Data((1/Loop_speed));
+	Get_IMU_Data(ACC_CALL);
 	for(int i = 0; i < 99; i++){
 
-		while(Pitch_angle < -10 || Pitch_angle > 10 || Pitch_angle == 0 || Roll_angle < -10 || Roll_angle > 10 || Roll_angle == 0 || Gyro_Yaw_rate < -1 || Gyro_Yaw_rate > 1 || Gyro_Yaw_rate == 0){
+		while(Pitch_angle < -(MAX_STARTUP_TILT) || Pitch_angle > MAX_STARTUP_TILT || Pitch_angle == 0 || Roll_angle < -(MAX_STARTUP_TILT) || Roll_angle > MAX_STARTUP_TILT || Roll_angle == 0 || Gyro_Yaw_rate < -1 || Gyro_Yaw_rate > 1 || Gyro_Yaw_rate == 0){
 
-			Get_IMU_Data((1/Loop_speed));
+			Get_IMU_Data(NOT_ACC_CALL);
 
 			Set_LED_Colour(MAGENTA);
 			HAL_Delay(50);
@@ -597,7 +629,7 @@ int main(void)
   HAL_Delay(10);
   Gyro_calibration();
   HAL_Delay(10);
-  //Check_IMU_Output();
+  Check_IMU_Output();
   HAL_Delay(10);
   Check_Receiver_Output();
   HAL_Delay(10);
@@ -613,13 +645,11 @@ int main(void)
 	  while (!(TIM3->SR & TIM_SR_UIF)) {}
 	  TIM3->SR &= ~TIM_SR_UIF;
 
-	  Timer2 = TIM2->CNT;
-	  loop_timer = Timer2- Timer2_prev;
-	  Timer2_prev = Timer2;
-	  float dt = (float) loop_timer/1000000.0f;
+	  Acc_Roll *= RAD_TO_DEG;
+	  Acc_Pitch *= RAD_TO_DEG;
 
-	  float data[14] = {Roll_angle, Pitch_angle, Yaw_angle, Gyro_Roll_rate, Gyro_Pitch_rate, Gyro_Yaw_rate, Trottle_channel, dt,
-			  	  	  	  0, 0, 0, 0, 0, 0};
+	  float data[14] = {Roll_angle, Pitch_angle, Yaw_angle, Gyro_Roll_rate, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
+			  	  	  	  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
 
 	  if (tx_ready) {
 	          prepare_packet(data);
@@ -631,7 +661,7 @@ int main(void)
 		  Set_LED_Colour(BLUE);
 	  }
 
-	  Get_IMU_Data(dt);
+	  Get_IMU_Data(NOT_ACC_CALL);
 
 	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Trottle_channel < 1050){
 		  Start = 2;
@@ -663,10 +693,10 @@ int main(void)
 	  }
 
 	  float pot_roll_P = (float)(Channel_5 - 1000) / 1000.0f;
-	  Roll_P_GAIN = P_roll_min + pot_roll_P * (P_roll_max - P_roll_min);
+	  //Roll_P_GAIN = P_roll_min + pot_roll_P * (P_roll_max - P_roll_min);
 
 	  float pot_roll_D = (float)(Channel_6 - 1000) / 1000.0f;
-	  Roll_D_GAIN = D_roll_min + pot_roll_D * (D_roll_max - D_roll_min);
+	  //Roll_D_GAIN = D_roll_min + pot_roll_D * (D_roll_max - D_roll_min);
 
 	  AL_Pitch = Pitch_angle*10;
 	  AL_Roll = Roll_angle*10;
@@ -734,10 +764,10 @@ int main(void)
 		  if(Trottle_channel > 1800) Trottle_Out = 1800;
 		  else Trottle_Out = Trottle_channel;
 
-		  ESC_1_Pulse = Trottle_Out - Pitch_Out - Roll_Out + Yaw_Out;
-		  ESC_2_Pulse = Trottle_Out - Pitch_Out + Roll_Out - Yaw_Out;
-		  ESC_3_Pulse = Trottle_Out + Pitch_Out + Roll_Out + Yaw_Out;
-		  ESC_4_Pulse = Trottle_Out + Pitch_Out - Roll_Out - Yaw_Out;
+		  ESC_1_Pulse = Trottle_Out - Pitch_Out - Roll_Out - Yaw_Out;
+		  ESC_2_Pulse = Trottle_Out - Pitch_Out + Roll_Out + Yaw_Out;
+		  ESC_3_Pulse = Trottle_Out + Pitch_Out + Roll_Out - Yaw_Out;
+		  ESC_4_Pulse = Trottle_Out + Pitch_Out - Roll_Out + Yaw_Out;
 
 		  if(ESC_1_Pulse > 2000) ESC_1_Pulse = 2000;
 		  if(ESC_2_Pulse > 2000) ESC_2_Pulse = 2000;
