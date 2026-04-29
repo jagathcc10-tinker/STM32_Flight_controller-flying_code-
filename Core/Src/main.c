@@ -108,7 +108,8 @@ uint8_t Start = 0;
 uint8_t ibus_buffer[IBUS_BUFFER_SIZE];  // Circular buffer for DMA reception
 volatile uint8_t tx_ready = 1;
 
-uint16_t Pitch_channel = 0, Roll_channel = 0, Trottle_channel = 0, Yaw_channel = 0, Channel_5, Channel_6;
+uint16_t Pitch_channel = 0, Roll_channel = 0, Trottle_channel = 0, Yaw_channel = 0;
+uint16_t short_switch_left_channel = 0, long_switch_left_channel = 0, pot_left_channel = 0, pot_right_channel = 0, long_switch_right_channel = 0, short_switch_right_channel = 0;
 float Pitch_Out, Roll_Out, Yaw_Out;
 uint16_t Trottle_Out;
 float Pitch_Offset = 0, Roll_Offset = 0, Yaw_Offset = 0;
@@ -569,14 +570,16 @@ int main(void)
 		  Set_LED_Colour(YELLOW);
 	  }
 
-	  float pot_roll_P = (float)(Channel_5 - 1000) / 1000.0f;
+	  float pot_roll_P = (float)(pot_left_channel - 1000) / 1000.0f;
 	  Roll_P_GAIN = P_roll_min + pot_roll_P * (P_roll_max - P_roll_min);
 
-	  float pot_roll_D = (float)(Channel_6 - 1000) / 1000.0f;
+	  float pot_roll_D = (float)(pot_right_channel - 1000) / 1000.0f;
 	  Roll_D_GAIN = D_roll_min + pot_roll_D * (D_roll_max - D_roll_min);
 
-	  AL_Pitch = Pitch_angle*10;
-	  AL_Roll = Roll_angle*10;
+	  if(short_switch_left_channel < 1500){
+		  AL_Pitch = Pitch_angle*10;
+		  AL_Roll = Roll_angle*10;
+	  }
 
 	  Pitch_Offset = 0;
 	  if(Pitch_channel > 1508)Pitch_Offset = Pitch_channel - 1508;
@@ -1091,12 +1094,16 @@ void HAL_UART_RxHalfCpltCallback(UART_HandleTypeDef *huart)
 			}
 		}
 
-		Roll_channel   = ibus_buffer[(index + 3) % 32] << 8 | ibus_buffer[(index + 2) % 32];
-		Pitch_channel    = ibus_buffer[(index + 5) % 32] << 8 | ibus_buffer[(index + 4) % 32];
-		Trottle_channel = ibus_buffer[(index + 7) % 32] << 8 | ibus_buffer[(index + 6) % 32];
-		Yaw_channel     = ibus_buffer[(index + 9) % 32] << 8 | ibus_buffer[(index + 8) % 32];
-		Channel_5       = ibus_buffer[(index + 11) % 32] << 8 | ibus_buffer[(index + 10) % 32];
-		Channel_6       = ibus_buffer[(index + 13) % 32] << 8 | ibus_buffer[(index + 12) % 32];
+		Roll_channel     		   = ibus_buffer[(index + 3)  % 32] << 8 | ibus_buffer[(index + 2)  % 32];
+		Pitch_channel     		   = ibus_buffer[(index + 5)  % 32] << 8 | ibus_buffer[(index + 4)  % 32];
+		Trottle_channel  		   = ibus_buffer[(index + 7)  % 32] << 8 | ibus_buffer[(index + 6)  % 32];
+		Yaw_channel     		   = ibus_buffer[(index + 9)  % 32] << 8 | ibus_buffer[(index + 8)  % 32];
+		pot_left_channel 		   = ibus_buffer[(index + 11) % 32] << 8 | ibus_buffer[(index + 10) % 32];
+		pot_right_channel          = ibus_buffer[(index + 13) % 32] << 8 | ibus_buffer[(index + 12) % 32];
+		short_switch_left_channel  = ibus_buffer[(index + 15) % 32] << 8 | ibus_buffer[(index + 14) % 32];
+		long_switch_left_channel   = ibus_buffer[(index + 17) % 32] << 8 | ibus_buffer[(index + 16) % 32];
+		long_switch_right_channel  = ibus_buffer[(index + 19) % 32] << 8 | ibus_buffer[(index + 18) % 32];
+		short_switch_right_channel = ibus_buffer[(index + 21) % 32] << 8 | ibus_buffer[(index + 20) % 32];
 	}
 }
 
@@ -1112,12 +1119,16 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 			}
 		}
 
-		Roll_channel   = ibus_buffer[((index + 3) % 32) + 32] << 8 | ibus_buffer[((index + 2) % 32) + 32];
-		Pitch_channel    = ibus_buffer[((index + 5) % 32) + 32] << 8 | ibus_buffer[((index + 4) % 32) + 32];
-		Trottle_channel = ibus_buffer[((index + 7) % 32) + 32] << 8 | ibus_buffer[((index + 6) % 32) + 32];
-		Yaw_channel     = ibus_buffer[((index + 9) % 32) + 32] << 8 | ibus_buffer[((index + 8) % 32) + 32];
-		Channel_5       = ibus_buffer[((index + 11) % 32) + 32] << 8 | ibus_buffer[((index + 10) % 32) + 32];
-		Channel_6       = ibus_buffer[((index + 13) % 32) + 32] << 8 | ibus_buffer[((index + 12) % 32) + 32];
+		Roll_channel     		   = ibus_buffer[((index + 3)  % 32) + 32] << 8 | ibus_buffer[((index + 2)  % 32) + 32];
+		Pitch_channel    	 	   = ibus_buffer[((index + 5)  % 32) + 32] << 8 | ibus_buffer[((index + 4)  % 32) + 32];
+		Trottle_channel 		   = ibus_buffer[((index + 7)  % 32) + 32] << 8 | ibus_buffer[((index + 6)  % 32) + 32];
+		Yaw_channel     		   = ibus_buffer[((index + 9)  % 32) + 32] << 8 | ibus_buffer[((index + 8)  % 32) + 32];
+		pot_left_channel		   = ibus_buffer[((index + 11) % 32) + 32] << 8 | ibus_buffer[((index + 10) % 32) + 32];
+		pot_right_channel 		   = ibus_buffer[((index + 13) % 32) + 32] << 8 | ibus_buffer[((index + 12) % 32) + 32];
+		short_switch_left_channel  = ibus_buffer[((index + 15) % 32) + 32] << 8 | ibus_buffer[((index + 14) % 32) + 32];
+		long_switch_left_channel   = ibus_buffer[((index + 17) % 32) + 32] << 8 | ibus_buffer[((index + 16) % 32) + 32];
+		long_switch_right_channel  = ibus_buffer[((index + 19) % 32) + 32] << 8 | ibus_buffer[((index + 18) % 32) + 32];
+		short_switch_right_channel = ibus_buffer[((index + 21) % 32) + 32] << 8 | ibus_buffer[((index + 20) % 32) + 32];
 	}
 }
 
