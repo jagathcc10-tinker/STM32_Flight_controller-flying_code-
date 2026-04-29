@@ -47,19 +47,38 @@
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
 #define ICM20948_I2C_ADDRESS        0xEA	//The value of who am i register expected for ICM20948
 #define ICM20948_USER_CONTROL   	0x03	//User control register contains the I2C disable bit
-#define ICM20948_PWR_MGM_1      	0x06	//Power management register 1 contains sleep bit
-#define ICM20948_PWR_MGM_2      	0x07	//Power management register 2 nothing to change
+#define ICM20948_PWR_MGMT_1      	0x06	//Power management register 1 contains sleep bit
+#define ICM20948_PWR_MGMT_2      	0x07	//Power management register 2 nothing to change
 #define ICM20948_ACC_DATA      		0x2D	//Accelerometer data starting address
 #define ICM20948_GYRO_DATA      	0x33	//Gyroscope data starting address
 #define ICM20948_TEMP_DATA      	0x39	//Temperature data starting address
 #define ICM20948_PLL_CLOCK_ERROR 	0x28	//Contains the error value of the internal clock
 #define ICM20948_GYRO_CONFIG        0x01	//Address to configure the gyro sensitivity and range
 #define ICM20948_ACC_CONFIG         0x14	//Address to configure the accelerometer sensitivity and range
+#define ICM20948_I2C_MST_CTRL       0x01
+#define ICM20948_I2C_SLV0_ADDR      0x03
+#define ICM20948_I2C_SLV0_REG       0x04
+#define ICM20948_I2C_SLV0_CTRL      0x05
+#define ICM20948_I2C_DATA_OUT       0x06
 #define ICM20948_USER_BANK          0x7F	//Register to select the bank to read or write
+#define ICM20948_EXT_SLV_DATA_0     0x3B
 
+// Magnetometer definitions
+#define ICM20948_MAG_ADDRESS        0x0C
+#define ICM20948_MAG_WHO_I_AM_ID    0x09
+#define ICM20948_MAG_WHO_I_AM_REG   0x01
+#define ICM20948_MAG_CTRL_REG_3     0x32
+
+// Magnetometer bits to set
+#define ICM20948_MAG_RESET          0x01
 // ICM20948 definition of bits to be set
-#define ICM20948_I2C_DISABLE		0x10	//value to disable I2C
-#define ICM20948_WAKE				0x01	//value to reset sleep bit
+#define ICM20948_RESET_DEVICE       0x80    //reset all register of device to default values
+#define ICM20948_I2C_SLAVE_DISABLE  0x10	//value to disable I2C
+#define ICM20948_I2C_MASTER_ENABLE  0x20    //enable i2c master mode to communicate with magnetometer
+#define ICM20948_I2C_WRITE_1_BYTE   0x81
+#define ICM20948_SET_PLL_CLOCK      0x01    //set clock source to PLL if ready
+#define ICM20948_I2C_400Khz         0x07
+#define ICM20948_WAKE				0x00	//value to reset sleep bit
 #define ICM20948_BANK_0 			0x00	//user bank register value to access bank 0
 #define ICM20948_BANK_1 			0x10	//user bank register value to access bank 1
 #define ICM20948_BANK_2 			0x20	//user bank register value to access bank 2
@@ -241,7 +260,9 @@ static void MX_TIM2_Init(void);
 
 void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data);	//SPI write function single byte
 void Find_ICM20948(void);	//function to find gyro using who am I
-void ICM20948_Setup(void);	//setup function for ICM20948 to set gyro and acc sensitivity and range
+void ICM20948_Gyro_Acc_Setup(void);	//setup function for ICM20948 to set gyro and acc sensitivity and range
+void ICM20948_Mag_Setup(void);
+void ICM20948_Mag_Check_Who(void);
 void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 reads
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
@@ -353,15 +374,57 @@ void Find_ICM20948(void){
 	HAL_Delay(10);
 }
 
-void ICM20948_Setup(void){
+void ICM20948_Gyro_Acc_Setup(void){
 
-	SPI_Write(ICM20948_BANK_0, ICM20948_PWR_MGM_1, ICM20948_WAKE);
+	SPI_Write(ICM20948_BANK_0, ICM20948_PWR_MGMT_1, ICM20948_RESET_DEVICE);
+	HAL_Delay(100);
+	SPI_Write(ICM20948_BANK_0, ICM20948_PWR_MGMT_1, (ICM20948_WAKE|ICM20948_SET_PLL_CLOCK));
 	HAL_Delay(50);
-	SPI_Write(ICM20948_BANK_0, ICM20948_USER_CONTROL, ICM20948_I2C_DISABLE);
+	SPI_Write(ICM20948_BANK_0, ICM20948_USER_CONTROL, (ICM20948_I2C_SLAVE_DISABLE|ICM20948_I2C_MASTER_ENABLE));
 	SPI_Write(ICM20948_BANK_2, ICM20948_GYRO_CONFIG, ICM20948_GYRO_500ds);
 	SPI_Write(ICM20948_BANK_2, ICM20948_ACC_CONFIG, ICM20948_ACC_8g);
 
 	HAL_Delay(50);
+}
+
+void ICM20948_Mag_Setup(void){
+	//setup I2C at 400Khz
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_MST_CTRL, ICM20948_I2C_400Khz);
+	HAL_Delay(100);
+
+	//Reset magnetometer
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, ICM20948_MAG_ADDRESS);
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , ICM20948_MAG_CTRL_REG_3);
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_DATA_OUT , ICM20948_MAG_RESET);
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, ICM20948_I2C_WRITE_1_BYTE);
+	HAL_Delay(100);
+
+	//Get who I am from magnetometer
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|ICM20948_READ_BIT));
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , ICM20948_MAG_WHO_I_AM_REG);
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, ICM20948_I2C_WRITE_1_BYTE);
+	HAL_Delay(100);
+}
+
+void ICM20948_Mag_Check_Who(void){
+
+	uint8_t tx_byte = (ICM20948_EXT_SLV_DATA_0|ICM20948_READ_BIT);
+	uint8_t rx_byte = 0;
+
+	uint8_t Bank_reg = ICM20948_USER_BANK;
+	Current_Bank = ICM20948_BANK_0;
+
+	GPIOA->BSRR = GPIO_PIN_4 << 16;
+	HAL_SPI_Transmit(&hspi1, &Bank_reg, 1, HAL_MAX_DELAY);
+	HAL_SPI_Transmit(&hspi1, &Current_Bank, 1, HAL_MAX_DELAY);
+	GPIOA->BSRR = GPIO_PIN_4;
+
+	GPIOA->BSRR = GPIO_PIN_4 << 16;
+	HAL_SPI_Transmit(&hspi1, &tx_byte, 1, HAL_MAX_DELAY);
+	HAL_SPI_Receive(&hspi1, &rx_byte, 1, HAL_MAX_DELAY);
+	GPIOA->BSRR = GPIO_PIN_4;
+
+	toggle = rx_byte;
 }
 
 void Gyro_calibration(void){
@@ -634,7 +697,11 @@ int main(void)
   HAL_Delay(10);
   Find_ICM20948();
   HAL_Delay(10);
-  ICM20948_Setup();
+  ICM20948_Gyro_Acc_Setup();
+  HAL_Delay(10);
+  ICM20948_Mag_Setup();
+  HAL_Delay(10);
+  ICM20948_Mag_Check_Who();
   HAL_Delay(10);
   Gyro_calibration();
   HAL_Delay(10);
@@ -657,7 +724,7 @@ int main(void)
 	  Acc_Roll *= RAD_TO_DEG;
 	  Acc_Pitch *= RAD_TO_DEG;
 
-	  float data[14] = {Roll_angle, Pitch_angle, Yaw_angle, Gyro_Roll_rate, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
+	  float data[14] = {toggle, Pitch_angle, Yaw_angle, Gyro_Roll_rate, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
 			  	  	  	  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
 
 	  if (tx_ready) {
