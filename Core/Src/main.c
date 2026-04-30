@@ -68,14 +68,19 @@
 #define ICM20948_MAG_WHO_I_AM_ID    0x09
 #define ICM20948_MAG_WHO_I_AM_REG   0x01
 #define ICM20948_MAG_CTRL_REG_3     0x32
+#define ICM20948_MAG_CTRL_REG_2     0x31
+#define ICM20948_MAG_DATA_START_REG 0x11
 
 // Magnetometer bits to set
 #define ICM20948_MAG_RESET          0x01
+#define ICM20948_MAG_CON_4_100HZ    0x08
+
 // ICM20948 definition of bits to be set
 #define ICM20948_RESET_DEVICE       0x80    //reset all register of device to default values
 #define ICM20948_I2C_SLAVE_DISABLE  0x10	//value to disable I2C
 #define ICM20948_I2C_MASTER_ENABLE  0x20    //enable i2c master mode to communicate with magnetometer
-#define ICM20948_I2C_WRITE_1_BYTE   0x81
+#define ICM20948_I2C_READ_1_BYTE    0x81
+#define ICM20948_I2C_READ_8_BYTE    0x88
 #define ICM20948_SET_PLL_CLOCK      0x01    //set clock source to PLL if ready
 #define ICM20948_I2C_400Khz         0x07
 #define ICM20948_WAKE				0x00	//value to reset sleep bit
@@ -227,6 +232,9 @@ int32_t GyroX_Cal = 0,   GyroY_Cal = 0,  GyroZ_Cal = 0;	//variable to store gyro
 // Accelerometer
 float Acc_Pitch = 0, Acc_Roll = 0;	//Pitch and roll data form acc
 
+//Magnetometer
+int16_t Magx = 0 , Magy = 0, Magz = 0;
+
 // IMU calculations
 float q[4] = {1.0f, 0.0f, 0.0f, 0.0f}; //initialize level quaternions
 
@@ -259,10 +267,12 @@ static void MX_TIM2_Init(void);
 /* USER CODE BEGIN PFP */
 
 void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data);	//SPI write function single byte
+void SPI_Read(uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data);
 void Find_ICM20948(void);	//function to find gyro using who am I
 void ICM20948_Gyro_Acc_Setup(void);	//setup function for ICM20948 to set gyro and acc sensitivity and range
 void ICM20948_Mag_Setup(void);
 void ICM20948_Mag_Check_Who(void);
+void ICM20948_Read_Mag(void);
 void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 reads
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
@@ -299,6 +309,27 @@ void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data){
 	GPIOA->BSRR = GPIO_PIN_4 << 16;
 	HAL_SPI_Transmit(&hspi1, &Reg, 1, HAL_MAX_DELAY);
 	HAL_SPI_Transmit(&hspi1, &Data, 1, HAL_MAX_DELAY);
+	GPIOA->BSRR = GPIO_PIN_4;
+}
+
+void SPI_Read(uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data){
+
+	Reg = (Reg|ICM20948_READ_BIT);
+
+	if(Bank != Current_Bank){
+
+		uint8_t Bank_reg = ICM20948_USER_BANK;
+		Current_Bank = Bank;
+
+		GPIOA->BSRR = GPIO_PIN_4 << 16;
+		HAL_SPI_Transmit(&hspi1, &Bank_reg, 1, HAL_MAX_DELAY);
+		HAL_SPI_Transmit(&hspi1, &Current_Bank, 1, HAL_MAX_DELAY);
+		GPIOA->BSRR = GPIO_PIN_4;
+	}
+
+	GPIOA->BSRR = GPIO_PIN_4 << 16;
+	HAL_SPI_Transmit(&hspi1, &Reg, 1, HAL_MAX_DELAY);
+	HAL_SPI_Receive(&hspi1, Data, size, HAL_MAX_DELAY);
 	GPIOA->BSRR = GPIO_PIN_4;
 }
 
@@ -396,20 +427,54 @@ void ICM20948_Mag_Setup(void){
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, ICM20948_MAG_ADDRESS);
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , ICM20948_MAG_CTRL_REG_3);
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_DATA_OUT , ICM20948_MAG_RESET);
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, ICM20948_I2C_WRITE_1_BYTE);
 	HAL_Delay(100);
 
 	//Get who I am from magnetometer
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|ICM20948_READ_BIT));
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , ICM20948_MAG_WHO_I_AM_REG);
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, ICM20948_I2C_WRITE_1_BYTE);
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , (ICM20948_MAG_WHO_I_AM_REG));
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, ICM20948_I2C_READ_1_BYTE);
 	HAL_Delay(100);
+
+	//Set up continuous mode 4 (100hz)
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, ICM20948_MAG_ADDRESS);
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , ICM20948_MAG_CTRL_REG_2);
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_DATA_OUT , ICM20948_MAG_CON_4_100HZ);
+	HAL_Delay(100);
+
 }
 
 void ICM20948_Mag_Check_Who(void){
 
-	uint8_t tx_byte = (ICM20948_EXT_SLV_DATA_0|ICM20948_READ_BIT);
-	uint8_t rx_byte = 0;
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|ICM20948_READ_BIT));
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , ICM20948_MAG_DATA_START_REG);
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, ICM20948_I2C_READ_8_BYTE);
+	HAL_Delay(100);
+
+	//uint8_t rx_byte = 0;
+
+	//SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, 1, &rx_byte);
+
+	//toggle = rx_byte;
+
+	uint8_t Mag_data[7];
+
+	SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, sizeof(Mag_data), Mag_data);
+
+	Magx = Mag_data[1] << 8 | Mag_data[0];
+	Magy = Mag_data[3] << 8 | Mag_data[2];
+	Magz = Mag_data[5] << 8 | Mag_data[4];
+
+}
+
+void ICM20948_Read_Mag(void){
+
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|ICM20948_READ_BIT));
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , ICM20948_MAG_DATA_START_REG);
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, ICM20948_I2C_READ_8_BYTE);
+	HAL_Delay(100);
+
+	uint8_t tx_bytes = (ICM20948_EXT_SLV_DATA_0|ICM20948_READ_BIT);
+	uint8_t Mag_data[7];
 
 	uint8_t Bank_reg = ICM20948_USER_BANK;
 	Current_Bank = ICM20948_BANK_0;
@@ -420,13 +485,15 @@ void ICM20948_Mag_Check_Who(void){
 	GPIOA->BSRR = GPIO_PIN_4;
 
 	GPIOA->BSRR = GPIO_PIN_4 << 16;
-	HAL_SPI_Transmit(&hspi1, &tx_byte, 1, HAL_MAX_DELAY);
-	HAL_SPI_Receive(&hspi1, &rx_byte, 1, HAL_MAX_DELAY);
+	HAL_SPI_Transmit(&hspi1, &tx_bytes, 1, HAL_MAX_DELAY);
+	HAL_SPI_Receive(&hspi1, Mag_data, 7, HAL_MAX_DELAY);
 	GPIOA->BSRR = GPIO_PIN_4;
 
-	toggle = rx_byte;
+	//Magx = Mag_data[0] << 8 | Mag_data[1];
+	Magx = 10;
+	Magy = Mag_data[2] << 8 | Mag_data[3];
+	Magz = Mag_data[4] << 8 | Mag_data[5];
 }
-
 void Gyro_calibration(void){
 
 	uint8_t Bank_reg = ICM20948_USER_BANK;
@@ -442,7 +509,7 @@ void Gyro_calibration(void){
 	uint8_t Data_Array[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
 	uint8_t tx_value = ICM20948_GYRO_DATA | ICM20948_READ_BIT; //create a variable with register address and read bit (bit 7) set
 
-	 for(int i = 0; i < 3000; i++){
+	for(int i = 0; i < 3000; i++){
 
 		 GPIOA->BSRR = GPIO_PIN_4 << 16;
 		 HAL_SPI_Transmit(&hspi1, &tx_value, 1, HAL_MAX_DELAY);
@@ -701,7 +768,7 @@ int main(void)
   HAL_Delay(10);
   ICM20948_Mag_Setup();
   HAL_Delay(10);
-  ICM20948_Mag_Check_Who();
+  //ICM20948_Mag_Check_Who();
   HAL_Delay(10);
   Gyro_calibration();
   HAL_Delay(10);
@@ -724,7 +791,7 @@ int main(void)
 	  Acc_Roll *= RAD_TO_DEG;
 	  Acc_Pitch *= RAD_TO_DEG;
 
-	  float data[14] = {toggle, Pitch_angle, Yaw_angle, Gyro_Roll_rate, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
+	  float data[14] = {Magx, Magy, Magz, toggle, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
 			  	  	  	  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
 
 	  if (tx_ready) {
@@ -738,6 +805,13 @@ int main(void)
 	  }
 
 	  Get_IMU_Data(NOT_ACC_CALL);
+	  loop_counter++;
+	  if (loop_counter == 3){
+		  loop_counter = 0;
+		  //ICM20948_Read_Mag();
+		  ICM20948_Mag_Check_Who();
+	  }
+
 
 	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Trottle_channel < 1050){
 		  Start = 2;
