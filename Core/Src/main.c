@@ -66,9 +66,11 @@
 // Magnetometer definitions
 #define ICM20948_MAG_ADDRESS        0x0C
 #define ICM20948_MAG_WHO_I_AM_ID    0x09
+#define ICM20948_MAG_DATA_READY     0x01
 #define ICM20948_MAG_WHO_I_AM_REG   0x01
 #define ICM20948_MAG_CTRL_REG_3     0x32
 #define ICM20948_MAG_CTRL_REG_2     0x31
+#define ICM20948_MAG_ST1_REG        0x10
 #define ICM20948_MAG_DATA_START_REG 0x11
 
 // Magnetometer bits to set
@@ -80,7 +82,6 @@
 #define ICM20948_I2C_SLAVE_DISABLE  0x10	//value to disable I2C
 #define ICM20948_I2C_MASTER_ENABLE  0x20    //enable i2c master mode to communicate with magnetometer
 #define ICM20948_I2C_READ_ENABLE    0x80
-#define ICM20948_I2C_READ_8_BYTE    0x88
 #define ICM20948_SET_PLL_CLOCK      0x01    //set clock source to PLL if ready
 #define ICM20948_I2C_400Khz         0x07
 #define ICM20948_WAKE				0x00	//value to reset sleep bit
@@ -183,6 +184,7 @@ const float Gyro_unit = (1.0f/65.5f);
 uint16_t loop_counter = 0;
 uint8_t  toggle = 0;
 uint8_t  Start = 0;
+float dtt = 0;
 
 /*--------------------
   VOLTAGE VARIABLES
@@ -418,10 +420,12 @@ void ICM20948_Mag_Setup(void){
 	//setup I2C at 400Khz
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_MST_CTRL, ICM20948_I2C_400Khz);
 	HAL_Delay(100);
-
 	ICM20948_Mag_Read(ICM20948_MAG_WHO_I_AM_REG, 1);
+	HAL_Delay(100);
 	ICM20948_Mag_Write(ICM20948_MAG_CTRL_REG_3, ICM20948_MAG_RESET);
+	HAL_Delay(100);
 	ICM20948_Mag_Write(ICM20948_MAG_CTRL_REG_2, ICM20948_MAG_CON_4_100HZ);
+	HAL_Delay(100);
 }
 
 void ICM20948_Mag_Write(uint8_t Address, uint8_t Data){
@@ -429,7 +433,6 @@ void ICM20948_Mag_Write(uint8_t Address, uint8_t Data){
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, ICM20948_MAG_ADDRESS);
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , Address);
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_DATA_OUT , Data);
-	HAL_Delay(100);
 }
 
 void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes){
@@ -437,7 +440,6 @@ void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes){
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|ICM20948_READ_BIT));
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , Address);
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, (ICM20948_I2C_READ_ENABLE + Bytes));
-	HAL_Delay(100);
 }
 
 void ICM20948_Mag_Check_Who(void){
@@ -458,14 +460,23 @@ void ICM20948_Mag_Check_Who(void){
 
 void ICM20948_Read_Mag_Data(void){
 
-	uint8_t Mag_data[7];
+	uint8_t Mag_data[6];
+	uint8_t Data_ready = 0;
 
-	ICM20948_Mag_Read(ICM20948_MAG_DATA_START_REG, 8);
-	SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, sizeof(Mag_data), Mag_data);
+	ICM20948_Mag_Read(ICM20948_MAG_ST1_REG, 1);
+	SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, 1, &Data_ready);
 
-	Magx = Mag_data[1] << 8 | Mag_data[0];
-	Magy = Mag_data[3] << 8 | Mag_data[2];
-	Magz = Mag_data[5] << 8 | Mag_data[4];
+	Data_ready &= ICM20948_MAG_DATA_READY;
+	toggle = Data_ready;
+
+	if(Data_ready){
+		ICM20948_Mag_Read(ICM20948_MAG_DATA_START_REG, 8);
+		SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, sizeof(Mag_data), Mag_data);
+
+		Magx = Mag_data[1] << 8 | Mag_data[0];
+		Magy = Mag_data[3] << 8 | Mag_data[2];
+		Magz = Mag_data[5] << 8 | Mag_data[4];
+	}
 }
 
 void Gyro_calibration(void){
@@ -509,6 +520,7 @@ void Get_IMU_Data(uint8_t CALL){
 	loop_timer = Timer2- Timer2_prev;
 	Timer2_prev = Timer2;
 	float dt = (float) loop_timer/1000000.0f;
+	dtt = dt;
 
 	int16_t ax_raw = 0, ay_raw = 0, az_raw = 0; //variables to store accelerometer raw data
 	float ax = 0, ay = 0, az = 0; // float used for quaternions
@@ -753,7 +765,7 @@ int main(void)
 	  Acc_Roll *= RAD_TO_DEG;
 	  Acc_Pitch *= RAD_TO_DEG;
 
-	  float data[14] = {Magx, Magy, Magz, toggle, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
+	  float data[14] = {Magx, Magy, Magz, dtt, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
 			  	  	  	  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
 
 	  if (tx_ready) {
@@ -767,13 +779,13 @@ int main(void)
 	  }
 
 	  Get_IMU_Data(NOT_ACC_CALL);
+	  ICM20948_Read_Mag_Data();
+
 	  loop_counter++;
 	  if (loop_counter == 3){
 		  loop_counter = 0;
-		  ICM20948_Read_Mag_Data();
-		  //ICM20948_Mag_Check_Who();
-	  }
 
+	  }
 
 	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Trottle_channel < 1050){
 		  Start = 2;
