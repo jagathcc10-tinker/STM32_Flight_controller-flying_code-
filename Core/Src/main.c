@@ -148,10 +148,14 @@ float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 0.0f;
 const float D_gain_Alpha_roll = 0.7f, D_gain_Alpha_pitch = 0.7f;
 const float Gyro_comp_Alpha = 0.7f;
 const float IMU_comp_Alpha = 0.999f;
+const float Voltage_comp_Alpha = 0.8f;
 const float kp = 0.5f; // Mahony filter acc trust
 
 // Gyro sensitivity and range
 const float Gyro_unit = (1.0f/65.5f);
+
+// Accelerometer offset angle in degrees
+const float Acc_roll_offset = -3.80f, Acc_pitch_offset = 0.89f;
 
 /*--------------------
   GENERAL VARIABLES
@@ -466,6 +470,19 @@ void Get_IMU_Data(uint8_t CALL){
 	ax /= norm;
 	ay /= norm;
 	az /= norm;
+
+	float cr = cosf(Acc_roll_offset  * DEG_TO_RAD);
+	float sr = sinf(Acc_roll_offset  * DEG_TO_RAD);
+	float cp = cosf(Acc_pitch_offset * DEG_TO_RAD);
+	float sp = sinf(Acc_pitch_offset * DEG_TO_RAD);
+
+	float ax2 =  cp*ax + sp*az;
+	float ay2 =  sr*sp*ax + cr*ay - sr*cp*az;
+	float az2 = -cr*sp*ax + sr*ay + cr*cp*az;
+
+	ax = ax2;
+	ay = ay2;
+	az = az2;
 
     Acc_Roll  =  atan2f(ay, az);
     Acc_Pitch = -asinf(fmaxf(-1.0f, fminf(1.0f, ax)));
@@ -820,7 +837,7 @@ int main(void)
 		  if(ESC_3_Pulse > 2000) ESC_3_Pulse = 2000;
 		  if(ESC_4_Pulse > 2000) ESC_4_Pulse = 2000;
 
-		  Com_Voltage = Com_Voltage * 0.8f + Read_voltage() * 0.2f;
+		  Com_Voltage = Com_Voltage * Voltage_comp_Alpha + Read_voltage() * (1 - Voltage_comp_Alpha);
 		  float correction_factor = voltage_max/Com_Voltage;
 
 		  if (correction_factor > 1.26f) {
