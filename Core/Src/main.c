@@ -426,6 +426,7 @@ void ICM20948_Mag_Setup(void){
 	HAL_Delay(100);
 	ICM20948_Mag_Write(ICM20948_MAG_CTRL_REG_2, ICM20948_MAG_CON_4_100HZ);
 	HAL_Delay(100);
+
 }
 
 void ICM20948_Mag_Write(uint8_t Address, uint8_t Data){
@@ -456,26 +457,23 @@ void ICM20948_Mag_Check_Who(void){
 			HAL_Delay(100);
 		}
 	}
+
+	ICM20948_Mag_Read(ICM20948_MAG_ST1_REG, 9);
+	HAL_Delay(100);
 }
 
 void ICM20948_Read_Mag_Data(void){
 
-	uint8_t Mag_data[6];
-	uint8_t Data_ready = 0;
+	uint8_t Mag_data[9];
+	//uint8_t Data_ready = 0;
 
-	ICM20948_Mag_Read(ICM20948_MAG_ST1_REG, 1);
-	SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, 1, &Data_ready);
+	SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, sizeof(Mag_data), Mag_data);
 
-	Data_ready &= ICM20948_MAG_DATA_READY;
-	toggle = Data_ready;
+	if(Mag_data[0] & 0x01){
 
-	if(Data_ready){
-		ICM20948_Mag_Read(ICM20948_MAG_DATA_START_REG, 8);
-		SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, sizeof(Mag_data), Mag_data);
-
-		Magx = Mag_data[1] << 8 | Mag_data[0];
-		Magy = Mag_data[3] << 8 | Mag_data[2];
-		Magz = Mag_data[5] << 8 | Mag_data[4];
+		Magx = Mag_data[2] << 8 | Mag_data[1];
+		Magy = Mag_data[4] << 8 | Mag_data[3];
+		Magz = Mag_data[6] << 8 | Mag_data[5];
 	}
 }
 
