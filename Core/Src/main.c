@@ -38,7 +38,7 @@
 /*--------------------
   TUNABLE DEFINITIONS
   --------------------*/
-#define Loop_speed                  250     //Variable loop rate (250hz / loops per second)
+#define Loop_speed                  400     //Variable loop rate (250hz / loops per second)
 #define ICM20948_GYRO_500ds 		0x03	//gyro configuration register value to be set for 500ds max range and 65.5 per degree per second
 #define ICM20948_ACC_8g 			0x05	//accelerometer configuration register value to be set for 8g max range and 4096 per g
 #define MAX_STARTUP_TILT			10      //degrees tilt acceptable while starting up
@@ -140,9 +140,9 @@ const float I_pitch_max = 1.5f,  I_pitch_min = 0.5f;
 const float D_pitch_max = 12.0f, D_pitch_min = 3.0f;
 
 // PID Gains
-float Pitch_P_GAIN = 1.2f, Pitch_I_GAIN = 0.025f, Pitch_D_GAIN = 8.0f;
-float Roll_P_GAIN = 1.2f,  Roll_I_GAIN = 0.025f,  Roll_D_GAIN = 8.0f;
-float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 0.0f;
+float Pitch_P_GAIN = 1.2f, Pitch_I_GAIN = 0.021f, Pitch_D_GAIN = 10.0f;
+float Roll_P_GAIN = 1.2f,  Roll_I_GAIN = 0.021f,  Roll_D_GAIN = 10.0f;
+float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 10.0f;
 
 // Alpha and filter
 const float D_gain_Alpha_roll = 0.7f, D_gain_Alpha_pitch = 0.7f;
@@ -674,7 +674,7 @@ int main(void)
 	  Acc_Roll *= RAD_TO_DEG;
 	  Acc_Pitch *= RAD_TO_DEG;
 
-	  float data[14] = {Roll_angle, Pitch_angle, Yaw_angle, Gyro_Roll_rate, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
+	  float data[14] = {Com_Voltage, Pitch_angle, Yaw_angle, Gyro_Roll_rate, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
 			  	  	  	  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
 
 	  if (tx_ready) {
@@ -840,11 +840,12 @@ int main(void)
 		  Com_Voltage = Com_Voltage * Voltage_comp_Alpha + Read_voltage() * (1 - Voltage_comp_Alpha);
 		  float correction_factor = voltage_max/Com_Voltage;
 
-		  if (correction_factor > 1.26f) {
-			  correction_factor = 1.26f;
-			  Set_LED_Colour(RED);
-		  }
+		  if (correction_factor > 1.26f) correction_factor = 1.26f;
 		  else if (correction_factor < 1.0f) correction_factor = 1.0f;
+
+		  if (Com_Voltage > voltage_min) Set_LED_Colour(GREEN);
+		  else Set_LED_Colour(RED);
+
 
 		  ESC_1_Pulse *= correction_factor;
 		  ESC_2_Pulse *= correction_factor;
