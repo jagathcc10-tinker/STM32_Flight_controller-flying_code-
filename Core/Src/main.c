@@ -131,17 +131,17 @@ const int16_t Pitch_I_Max = 300,   Roll_I_Max = 300,   Yaw_I_Max = 200;
 bool Tune_roll_P = false, Tune_roll_I = false, Tune_roll_D = false, Tune_pitch_P = false, Tune_pitch_I = false, Tune_pitch_D = false;
 
 // P, I, D tuning max and min (temporary only used while PID tuning)
-const float P_roll_max = 1.5f,  P_roll_min = 0.5f;
-const float I_roll_max = 1.5f,  I_roll_min = 0.5f;
-const float D_roll_max = 12.0f, D_roll_min = 3.0f;
+const float P_roll_max = 3.0f,  P_roll_min = 0.8f;
+const float I_roll_max = 0.4f,  I_roll_min = 0.1f;
+const float D_roll_max = 30.0f, D_roll_min = 5.0f;
 
 const float P_pitch_max = 1.5f,  P_pitch_min = 0.5f;
-const float I_pitch_max = 1.5f,  I_pitch_min = 0.5f;
+const float I_pitch_max = 0.4f,  I_pitch_min = 0.1f;
 const float D_pitch_max = 12.0f, D_pitch_min = 3.0f;
 
 // PID Gains
-float Pitch_P_GAIN = 1.2f, Pitch_I_GAIN = 0.021f, Pitch_D_GAIN = 10.0f;
-float Roll_P_GAIN = 1.2f,  Roll_I_GAIN = 0.021f,  Roll_D_GAIN = 10.0f;
+float Pitch_P_GAIN = 1.0f, Pitch_I_GAIN = 0.021f, Pitch_D_GAIN = 15.0f;
+float Roll_P_GAIN = 1.0f,  Roll_I_GAIN = 0.021f,  Roll_D_GAIN = 15.0f;
 float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 10.0f;
 
 // Alpha and filter
