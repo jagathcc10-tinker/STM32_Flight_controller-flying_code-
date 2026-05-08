@@ -140,14 +140,13 @@ const float I_pitch_max = 0.4f,  I_pitch_min = 0.1f;
 const float D_pitch_max = 12.0f, D_pitch_min = 3.0f;
 
 // PID Gains
-float Pitch_P_GAIN = 1.0f, Pitch_I_GAIN = 0.021f, Pitch_D_GAIN = 15.0f;
-float Roll_P_GAIN = 1.0f,  Roll_I_GAIN = 0.021f,  Roll_D_GAIN = 15.0f;
+float Pitch_P_GAIN = 1.2f, Pitch_I_GAIN = 0.015f, Pitch_D_GAIN = 10.0f;
+float Roll_P_GAIN = 1.2f,  Roll_I_GAIN = 0.015f,  Roll_D_GAIN = 10.0f;
 float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 10.0f;
 
 // Alpha and filter
-const float D_gain_Alpha_roll = 0.7f, D_gain_Alpha_pitch = 0.7f;
-const float Gyro_comp_Alpha = 0.7f;
-const float IMU_comp_Alpha = 0.999f;
+const float D_gain_Alpha_roll = 0.6f, D_gain_Alpha_pitch = 0.6f;
+const float Gyro_comp_Alpha = 0.6f;
 const float Voltage_comp_Alpha = 0.8f;
 const float kp = 0.5f; // Mahony filter acc trust
 
