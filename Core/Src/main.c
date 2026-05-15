@@ -905,28 +905,28 @@ int main(void)
 	  }
 
 	  if(Tune_roll_P){
-		  float pot_roll_P = (float)(Channel_5 - 1000) / 1000.0f;
+		  float pot_roll_P = (float)(pot_left_channel - 1000) / 1000.0f;
 		  Roll_P_GAIN = P_roll_min + pot_roll_P * (P_roll_max - P_roll_min);
 	  }
 	  if(Tune_roll_I){
-		  float pot_roll_I = (float)(Channel_5 - 1000) / 1000.0f;
+		  float pot_roll_I = (float)(pot_left_channel - 1000) / 1000.0f;
 		  Roll_I_GAIN = I_roll_min + pot_roll_I * (I_roll_max - I_roll_min);
 	  }
 	  if(Tune_roll_D){
-		  float pot_roll_D = (float)(Channel_5 - 1000) / 1000.0f;
+		  float pot_roll_D = (float)(pot_left_channel - 1000) / 1000.0f;
 		  Roll_D_GAIN = D_roll_min + pot_roll_D * (D_roll_max - D_roll_min);
 	  }
 
 	  if(Tune_pitch_P){
-		  float pot_pitch_P = (float)(Channel_5 - 1000) / 1000.0f;
+		  float pot_pitch_P = (float)(pot_left_channel - 1000) / 1000.0f;
 		  Pitch_P_GAIN = P_pitch_min + pot_pitch_P * (P_pitch_max - P_pitch_min);
 	  }
 	  if(Tune_pitch_I){
-		  float pot_pitch_I = (float)(Channel_5 - 1000) / 1000.0f;
+		  float pot_pitch_I = (float)(pot_left_channel - 1000) / 1000.0f;
 		  Pitch_I_GAIN = I_pitch_min + pot_pitch_I * (I_pitch_max - I_pitch_min);
 	  }
 	  if(Tune_pitch_D){
-		  float pot_pitch_D = (float)(Channel_5 - 1000) / 1000.0f;
+		  float pot_pitch_D = (float)(pot_left_channel - 1000) / 1000.0f;
 		  Pitch_D_GAIN = D_pitch_min + pot_pitch_D * (D_pitch_max - D_pitch_min);
 	  }
 
