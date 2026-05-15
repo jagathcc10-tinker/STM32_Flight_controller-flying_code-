@@ -173,7 +173,8 @@ float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 0.0f;
 const float D_gain_Alpha_roll = 0.7f, D_gain_Alpha_pitch = 0.7f;
 const float Gyro_comp_Alpha = 0.7f;
 const float IMU_comp_Alpha = 0.999f;
-const float kp = 0.5f; // Mahony filter acc trust
+const float kp_acc = 0.5f; // Mahony filter acc trust
+const float kp_mag = 0.001f;
 
 // Gyro sensitivity and range
 const float Gyro_unit = (1.0f/65.5f);
@@ -235,7 +236,17 @@ int32_t GyroX_Cal = 0,   GyroY_Cal = 0,  GyroZ_Cal = 0;	//variable to store gyro
 float Acc_Pitch = 0, Acc_Roll = 0;	//Pitch and roll data form acc
 
 //Magnetometer
-int16_t Magx = 0 , Magy = 0, Magz = 0;
+float mx = 0 , my = 0, mz = 0;
+
+float alpha_yaw = 0.0f;
+	//Mag calibration data
+float magx_max = 508; //508 363 360 368 363
+float magy_max = 509; //509 458 451 448 508
+float magz_max = 509; //493 509 444 409 500
+
+float magx_min = -256; //-255 -231 -256 -218 -253
+float magy_min = -256; //-256 -253 -244 -177 -254
+float magz_min = -256; //-252 -143 -256 -166 -255
 
 // IMU calculations
 float q[4] = {1.0f, 0.0f, 0.0f, 0.0f}; //initialize level quaternions
@@ -406,7 +417,7 @@ void Find_ICM20948(void){
 void ICM20948_Gyro_Acc_Setup(void){
 
 	SPI_Write(ICM20948_BANK_0, ICM20948_PWR_MGMT_1, ICM20948_RESET_DEVICE);
-	HAL_Delay(100);
+	HAL_Delay(10);
 	SPI_Write(ICM20948_BANK_0, ICM20948_PWR_MGMT_1, (ICM20948_WAKE|ICM20948_SET_PLL_CLOCK));
 	HAL_Delay(50);
 	SPI_Write(ICM20948_BANK_0, ICM20948_USER_CONTROL, (ICM20948_I2C_SLAVE_DISABLE|ICM20948_I2C_MASTER_ENABLE));
@@ -419,13 +430,13 @@ void ICM20948_Gyro_Acc_Setup(void){
 void ICM20948_Mag_Setup(void){
 	//setup I2C at 400Khz
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_MST_CTRL, ICM20948_I2C_400Khz);
-	HAL_Delay(100);
+	HAL_Delay(10);
 	ICM20948_Mag_Read(ICM20948_MAG_WHO_I_AM_REG, 1);
-	HAL_Delay(100);
+	HAL_Delay(10);
 	ICM20948_Mag_Write(ICM20948_MAG_CTRL_REG_3, ICM20948_MAG_RESET);
-	HAL_Delay(100);
+	HAL_Delay(10);
 	ICM20948_Mag_Write(ICM20948_MAG_CTRL_REG_2, ICM20948_MAG_CON_4_100HZ);
-	HAL_Delay(100);
+	HAL_Delay(10);
 
 }
 
@@ -440,7 +451,7 @@ void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes){
 
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|ICM20948_READ_BIT));
 	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , Address);
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, (ICM20948_I2C_READ_ENABLE + Bytes));
+	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, (ICM20948_I2C_READ_ENABLE | Bytes));
 }
 
 void ICM20948_Mag_Check_Who(void){
@@ -471,9 +482,19 @@ void ICM20948_Read_Mag_Data(void){
 
 	if(Mag_data[0] & 0x01){
 
-		Magx = Mag_data[2] << 8 | Mag_data[1];
-		Magy = Mag_data[4] << 8 | Mag_data[3];
-		Magz = Mag_data[6] << 8 | Mag_data[5];
+
+
+		int16_t mx_raw = Mag_data[2] << 8 | Mag_data[1];
+		int16_t my_raw = Mag_data[4] << 8 | Mag_data[3];
+		int16_t mz_raw = Mag_data[6] << 8 | Mag_data[5];
+
+		mx = mx*alpha_yaw + mx_raw*(1 - alpha_yaw);
+		my = my*alpha_yaw + my_raw*(1 - alpha_yaw);
+		mz = mz*alpha_yaw + mz_raw*(1 - alpha_yaw);
+
+		mx -= ((magx_max + magx_min) / 2);
+		my -= ((magy_max + magy_min) / 2);
+		mz -= ((magz_max + magz_min) / 2);
 	}
 }
 
@@ -589,9 +610,40 @@ void Get_IMU_Data(uint8_t CALL){
     float ey = ((az*vx) - (ax*vz));
     float ez = ((ax*vy) - (ay*vx));
 
-    gx += kp*ex;
-    gy += kp*ey;
-    gz += kp*ez;
+    float hx = 2.0f * mx * (0.5f - q[2]*q[2] - q[3]*q[3])
+             + 2.0f * my * (q[1]*q[2] - q[0]*q[3])
+             + 2.0f * mz * (q[1]*q[3] + q[0]*q[2]);
+
+    float hy = 2.0f * mx * (q[1]*q[2] + q[0]*q[3])
+             + 2.0f * my * (0.5f - q[1]*q[1] - q[3]*q[3])
+             + 2.0f * mz * (q[2]*q[3] - q[0]*q[1]);
+
+    float bx = sqrtf(hx*hx + hy*hy);
+
+    float bz = 2.0f * mx * (q[1]*q[3] - q[0]*q[2])
+             + 2.0f * my * (q[2]*q[3] + q[0]*q[1])
+             + 2.0f * mz * (0.5f - q[1]*q[1] - q[2]*q[2]);
+
+    float wx = 2.0f * bx * (0.5f - q[2]*q[2] - q[3]*q[3])
+             + 2.0f * bz * (q[1]*q[3] - q[0]*q[2]);
+
+    float wy = 2.0f * bx * (q[1]*q[2] - q[0]*q[3])
+             + 2.0f * bz * (q[0]*q[1] + q[2]*q[3]);
+
+    //float wz = 2.0f * bx * (q[0]*q[2] + q[1]*q[3])
+             //+ 2.0f * bz * (0.5f - q[1]*q[1] - q[2]*q[2]);
+
+    //float emx = (my*wz - mz*wy);
+    //float emy = (mz*wx - mx*wz);
+    float emz = (mx*wy - my*wx);
+
+    //gx += kp_mag*emx;
+    //gy += kp_mag*emy;
+    gz += kp_mag*emz;
+
+    gx += kp_acc*ex;
+    gy += kp_acc*ey;
+    gz += kp_acc*ez;
 
     float half_dt = 0.5f * dt;
 
@@ -763,8 +815,27 @@ int main(void)
 	  Acc_Roll *= RAD_TO_DEG;
 	  Acc_Pitch *= RAD_TO_DEG;
 
-	  float data[14] = {Magx, Magy, Magz, dtt, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
-			  	  	  	  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
+//	  if (magx_max < Magx){
+//		  magx_max = Magx;
+//	  }
+//	  if (magy_max < Magy){
+//		  magy_max = Magy;
+//	  }
+//	  if (magz_max < Magz){
+//		  magz_max = Magz;
+//	  }
+//	  if (magx_min > Magx){
+//		  magx_min = Magx;
+//	  }
+//	  if (magy_min > Magy){
+//		  magy_min = Magy;
+//	  }
+//	  if (magz_min > Magz){
+//		  magz_min = Magz;
+//	  }
+
+	  float data[14] = {mx, my, mz, Roll_angle, Pitch_angle, Yaw_angle, q[0], q[1],
+			  q[2], q[3], 0, 0, 0, 0};
 
 	  if (tx_ready) {
 	          prepare_packet(data);
