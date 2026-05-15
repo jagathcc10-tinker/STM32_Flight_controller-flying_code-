@@ -170,18 +170,12 @@ float Roll_P_GAIN = 1.2f,  Roll_I_GAIN = 0.015f,  Roll_D_GAIN = 10.0f;
 float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 10.0f;
 
 // Alpha and filter
-<<<<<<< HEAD
-const float D_gain_Alpha_roll = 0.6f, D_gain_Alpha_pitch = 0.6f;
-const float Gyro_comp_Alpha = 0.6f;
-const float Voltage_comp_Alpha = 0.8f;
-const float kp = 0.5f; // Mahony filter acc trust
-=======
+
 const float D_gain_Alpha_roll = 0.7f, D_gain_Alpha_pitch = 0.7f;
 const float Gyro_comp_Alpha = 0.7f;
-const float IMU_comp_Alpha = 0.999f;
+const float Voltage_comp_Alpha = 0.8f;
 const float kp_acc = 0.5f; // Mahony filter acc trust
 const float kp_mag = 0.001f;
->>>>>>> mag_integration_for_yaw_comp
 
 // Gyro sensitivity and range
 const float Gyro_unit = (1.0f/65.5f);
@@ -227,7 +221,9 @@ uint16_t loop_timer = 0;
 /*--------------------
   RECIEVER CHANNEL VARIABLES
   --------------------*/
-uint16_t Pitch_channel = 0, Roll_channel = 0, Trottle_channel = 0, Yaw_channel = 0, Channel_5, Channel_6;
+uint16_t Pitch_channel = 0, Roll_channel = 0, Trottle_channel = 0, Yaw_channel = 0;
+uint16_t short_switch_left_channel = 0, long_switch_left_channel = 0, pot_left_channel = 0, pot_right_channel = 0, long_switch_right_channel = 0, short_switch_right_channel = 0;
+uint16_t Trottle_Out;
 
 /*--------------------
   ESC VARIABLES
@@ -838,10 +834,6 @@ int main(void)
 	  Acc_Roll *= RAD_TO_DEG;
 	  Acc_Pitch *= RAD_TO_DEG;
 
-<<<<<<< HEAD
-	  float data[14] = {Com_Voltage, Pitch_angle, Yaw_angle, Gyro_Roll_rate, Gyro_Pitch_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
-			  	  	  	  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
-=======
 //	  if (magx_max < Magx){
 //		  magx_max = Magx;
 //	  }
@@ -863,7 +855,6 @@ int main(void)
 
 	  float data[14] = {mx, my, mz, Roll_angle, Pitch_angle, Yaw_angle, q[0], q[1],
 			  q[2], q[3], 0, 0, 0, 0};
->>>>>>> mag_integration_for_yaw_comp
 
 	  if (tx_ready) {
 	          prepare_packet(data);
@@ -939,9 +930,10 @@ int main(void)
 		  Pitch_D_GAIN = D_pitch_min + pot_pitch_D * (D_pitch_max - D_pitch_min);
 	  }
 
-
-	  AL_Pitch = Pitch_angle*10;
-	  AL_Roll = Roll_angle*10;
+	  if(short_switch_left_channel < 1500){
+		  AL_Pitch = Pitch_angle*10;
+		  AL_Roll = Roll_angle*10;
+	  }
 
 	  Pitch_Offset = 0;
 	  if(Pitch_channel > 1508)Pitch_Offset = Pitch_channel - 1508;
@@ -1473,12 +1465,16 @@ void HAL_UART_RxHalfCpltCallback(UART_HandleTypeDef *huart)
 			}
 		}
 
-		Roll_channel   = ibus_buffer[(index + 3) % 32] << 8 | ibus_buffer[(index + 2) % 32];
-		Pitch_channel    = ibus_buffer[(index + 5) % 32] << 8 | ibus_buffer[(index + 4) % 32];
-		Trottle_channel = ibus_buffer[(index + 7) % 32] << 8 | ibus_buffer[(index + 6) % 32];
-		Yaw_channel     = ibus_buffer[(index + 9) % 32] << 8 | ibus_buffer[(index + 8) % 32];
-		Channel_5       = ibus_buffer[(index + 11) % 32] << 8 | ibus_buffer[(index + 10) % 32];
-		Channel_6       = ibus_buffer[(index + 13) % 32] << 8 | ibus_buffer[(index + 12) % 32];
+		Roll_channel     		   = ibus_buffer[(index + 3)  % 32] << 8 | ibus_buffer[(index + 2)  % 32];
+		Pitch_channel     		   = ibus_buffer[(index + 5)  % 32] << 8 | ibus_buffer[(index + 4)  % 32];
+		Trottle_channel  		   = ibus_buffer[(index + 7)  % 32] << 8 | ibus_buffer[(index + 6)  % 32];
+		Yaw_channel     		   = ibus_buffer[(index + 9)  % 32] << 8 | ibus_buffer[(index + 8)  % 32];
+		pot_left_channel 		   = ibus_buffer[(index + 11) % 32] << 8 | ibus_buffer[(index + 10) % 32];
+		pot_right_channel          = ibus_buffer[(index + 13) % 32] << 8 | ibus_buffer[(index + 12) % 32];
+		short_switch_left_channel  = ibus_buffer[(index + 15) % 32] << 8 | ibus_buffer[(index + 14) % 32];
+		long_switch_left_channel   = ibus_buffer[(index + 17) % 32] << 8 | ibus_buffer[(index + 16) % 32];
+		long_switch_right_channel  = ibus_buffer[(index + 19) % 32] << 8 | ibus_buffer[(index + 18) % 32];
+		short_switch_right_channel = ibus_buffer[(index + 21) % 32] << 8 | ibus_buffer[(index + 20) % 32];
 	}
 }
 
@@ -1494,12 +1490,16 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 			}
 		}
 
-		Roll_channel   = ibus_buffer[((index + 3) % 32) + 32] << 8 | ibus_buffer[((index + 2) % 32) + 32];
-		Pitch_channel    = ibus_buffer[((index + 5) % 32) + 32] << 8 | ibus_buffer[((index + 4) % 32) + 32];
-		Trottle_channel = ibus_buffer[((index + 7) % 32) + 32] << 8 | ibus_buffer[((index + 6) % 32) + 32];
-		Yaw_channel     = ibus_buffer[((index + 9) % 32) + 32] << 8 | ibus_buffer[((index + 8) % 32) + 32];
-		Channel_5       = ibus_buffer[((index + 11) % 32) + 32] << 8 | ibus_buffer[((index + 10) % 32) + 32];
-		Channel_6       = ibus_buffer[((index + 13) % 32) + 32] << 8 | ibus_buffer[((index + 12) % 32) + 32];
+		Roll_channel     		   = ibus_buffer[((index + 3)  % 32) + 32] << 8 | ibus_buffer[((index + 2)  % 32) + 32];
+		Pitch_channel    	 	   = ibus_buffer[((index + 5)  % 32) + 32] << 8 | ibus_buffer[((index + 4)  % 32) + 32];
+		Trottle_channel 		   = ibus_buffer[((index + 7)  % 32) + 32] << 8 | ibus_buffer[((index + 6)  % 32) + 32];
+		Yaw_channel     		   = ibus_buffer[((index + 9)  % 32) + 32] << 8 | ibus_buffer[((index + 8)  % 32) + 32];
+		pot_left_channel		   = ibus_buffer[((index + 11) % 32) + 32] << 8 | ibus_buffer[((index + 10) % 32) + 32];
+		pot_right_channel 		   = ibus_buffer[((index + 13) % 32) + 32] << 8 | ibus_buffer[((index + 12) % 32) + 32];
+		short_switch_left_channel  = ibus_buffer[((index + 15) % 32) + 32] << 8 | ibus_buffer[((index + 14) % 32) + 32];
+		long_switch_left_channel   = ibus_buffer[((index + 17) % 32) + 32] << 8 | ibus_buffer[((index + 16) % 32) + 32];
+		long_switch_right_channel  = ibus_buffer[((index + 19) % 32) + 32] << 8 | ibus_buffer[((index + 18) % 32) + 32];
+		short_switch_right_channel = ibus_buffer[((index + 21) % 32) + 32] << 8 | ibus_buffer[((index + 20) % 32) + 32];
 	}
 }
 
