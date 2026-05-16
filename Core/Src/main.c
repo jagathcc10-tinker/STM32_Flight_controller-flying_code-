@@ -853,8 +853,8 @@ int main(void)
 //		  magz_min = Magz;
 //	  }
 
-	  float data[14] = {mx, my, mz, Roll_angle, Pitch_angle, Yaw_angle, q[0], q[1],
-			  q[2], q[3], 0, 0, 0, 0};
+	  float data[14] = {mx, my, mz, Roll_angle, Pitch_angle, Yaw_angle, ESC_1_Pulse, ESC_2_Pulse,
+			  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
 
 	  if (tx_ready) {
 	          prepare_packet(data);
