@@ -42,6 +42,22 @@
 #define ICM20948_GYRO_500ds 		0x03	//gyro configuration register value to be set for 500ds max range and 65.5 per degree per second
 #define ICM20948_ACC_8g 			0x05	//accelerometer configuration register value to be set for 8g max range and 4096 per g
 #define MAX_STARTUP_TILT			10      //degrees tilt acceptable while starting up
+#define ESC_MAX_PULSE  				2000
+#define ESC_MIN_PULSE				1000
+#define MAG_DATA_READ_LENGTH		9
+#define GYRO_CALIB_COUNT			3000
+#define TROTTLE_HIGH			 	1050
+#define TROTTLE_LOW				    950
+#define YAW_LOW						1400
+#define YAW_HIGH 					1600
+
+/*--------------------
+  FIXED DEFINITIONS
+  --------------------*/
+#define GPIO_RESET_BIT_SHIFT        16
+#define LOAD_HIGH_BYTE_BIT_SHIFT    8
+#define ADC_TO_VOLTAGE_CON_FACTOR   0.003153
+#define TIMER_COUNT_TO_DT           1000000
 
 //ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
@@ -217,6 +233,7 @@ volatile uint8_t tx_ready = 1;
 // Timer 2
 uint32_t Timer2 = 0, Timer2_prev = 0;
 uint16_t loop_timer = 0;
+uint16_t Time_delta = 0;
 
 /*--------------------
   RECIEVER CHANNEL VARIABLES
@@ -321,13 +338,13 @@ void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data){
 		uint8_t Bank_reg = ICM20948_USER_BANK;
 		Current_Bank = Bank;
 
-		GPIOA->BSRR = GPIO_PIN_4 << 16;
+		GPIOA->BSRR = GPIO_PIN_4 << GPIO_RESET_BIT_SHIFT;
 		HAL_SPI_Transmit(&hspi1, &Bank_reg, 1, HAL_MAX_DELAY);
 		HAL_SPI_Transmit(&hspi1, &Current_Bank, 1, HAL_MAX_DELAY);
 		GPIOA->BSRR = GPIO_PIN_4;
 	}
 
-	GPIOA->BSRR = GPIO_PIN_4 << 16;
+	GPIOA->BSRR = GPIO_PIN_4 << GPIO_RESET_BIT_SHIFT;
 	HAL_SPI_Transmit(&hspi1, &Reg, 1, HAL_MAX_DELAY);
 	HAL_SPI_Transmit(&hspi1, &Data, 1, HAL_MAX_DELAY);
 	GPIOA->BSRR = GPIO_PIN_4;
@@ -342,13 +359,13 @@ void SPI_Read(uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data){
 		uint8_t Bank_reg = ICM20948_USER_BANK;
 		Current_Bank = Bank;
 
-		GPIOA->BSRR = GPIO_PIN_4 << 16;
+		GPIOA->BSRR = GPIO_PIN_4 << GPIO_RESET_BIT_SHIFT;
 		HAL_SPI_Transmit(&hspi1, &Bank_reg, 1, HAL_MAX_DELAY);
 		HAL_SPI_Transmit(&hspi1, &Current_Bank, 1, HAL_MAX_DELAY);
 		GPIOA->BSRR = GPIO_PIN_4;
 	}
 
-	GPIOA->BSRR = GPIO_PIN_4 << 16;
+	GPIOA->BSRR = GPIO_PIN_4 << GPIO_RESET_BIT_SHIFT;
 	HAL_SPI_Transmit(&hspi1, &Reg, 1, HAL_MAX_DELAY);
 	HAL_SPI_Receive(&hspi1, Data, size, HAL_MAX_DELAY);
 	GPIOA->BSRR = GPIO_PIN_4;
@@ -358,7 +375,7 @@ static inline float Read_voltage(void){
 
 	 HAL_ADC_Start(&hadc1);
 	 uint16_t reading = HAL_ADC_GetValue(&hadc1);
-	 float voltage = (float)reading * 0.003153f;
+	 float voltage = (float)reading * ADC_TO_VOLTAGE_CON_FACTOR;
 	 return voltage;
 }
 
@@ -375,8 +392,8 @@ static inline void Set_LED_Colour(uint8_t colour){
 
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us){
     // Clamp pulse width to safe range
-    if (pulse_us < 1000) pulse_us = 1000;
-    if (pulse_us > 2000) pulse_us = 2000;
+    if (pulse_us < ESC_MIN_PULSE) pulse_us = ESC_MIN_PULSE;
+    if (pulse_us > ESC_MAX_PULSE) pulse_us = ESC_MAX_PULSE;
 
     // Set the compare register for the specified channel
     switch (channel)
@@ -475,24 +492,22 @@ void ICM20948_Mag_Check_Who(void){
 		}
 	}
 
-	ICM20948_Mag_Read(ICM20948_MAG_ST1_REG, 9);
+	ICM20948_Mag_Read(ICM20948_MAG_ST1_REG, MAG_DATA_READ_LENGTH);
 	HAL_Delay(100);
 }
 
 void ICM20948_Read_Mag_Data(void){
 
-	uint8_t Mag_data[9];
+	uint8_t Mag_data[MAG_DATA_READ_LENGTH];
 	//uint8_t Data_ready = 0;
 
 	SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, sizeof(Mag_data), Mag_data);
 
 	if(Mag_data[0] & 0x01){
 
-
-
-		int16_t mx_raw = Mag_data[2] << 8 | Mag_data[1];
-		int16_t my_raw = Mag_data[4] << 8 | Mag_data[3];
-		int16_t mz_raw = Mag_data[6] << 8 | Mag_data[5];
+		int16_t mx_raw = Mag_data[2] << LOAD_HIGH_BYTE_BIT_SHIFT | Mag_data[1];
+		int16_t my_raw = Mag_data[4] << LOAD_HIGH_BYTE_BIT_SHIFT | Mag_data[3];
+		int16_t mz_raw = Mag_data[6] << LOAD_HIGH_BYTE_BIT_SHIFT | Mag_data[5];
 
 		mx = mx*alpha_yaw + mx_raw*(1 - alpha_yaw);
 		my = my*alpha_yaw + my_raw*(1 - alpha_yaw);
@@ -510,13 +525,13 @@ void Gyro_calibration(void){
 	uint16_t Colour_Counter = 1;
 	uint8_t Data_Array[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
 
-	for(int i = 0; i < 3000; i++){
+	for(int i = 0; i < GYRO_CALIB_COUNT; i++){
 
 		 SPI_Read(ICM20948_BANK_0, ICM20948_GYRO_DATA, sizeof(Data_Array), Data_Array);
 
-		 GyroX_Raw = Data_Array[0] << 8 | Data_Array[1];
-		 GyroY_Raw = Data_Array[2] << 8 | Data_Array[3];
-		 GyroZ_Raw = Data_Array[4] << 8 | Data_Array[5];
+		 GyroX_Raw = Data_Array[0] << LOAD_HIGH_BYTE_BIT_SHIFT  | Data_Array[1];
+		 GyroY_Raw = Data_Array[2] << LOAD_HIGH_BYTE_BIT_SHIFT  | Data_Array[3];
+		 GyroZ_Raw = Data_Array[4] << LOAD_HIGH_BYTE_BIT_SHIFT  | Data_Array[5];
 
 		 GyroX_Cal += GyroX_Raw;
 		 GyroY_Cal += GyroY_Raw;
@@ -532,9 +547,9 @@ void Gyro_calibration(void){
 		 HAL_Delay(2);
 	 }
 
-	 GyroX_Cal /= 3000;
-	 GyroY_Cal /= 3000;
-	 GyroZ_Cal /= 3000;
+	 GyroX_Cal /= GYRO_CALIB_COUNT;
+	 GyroY_Cal /= GYRO_CALIB_COUNT;
+	 GyroZ_Cal /= GYRO_CALIB_COUNT;
 
 	 Set_LED_Colour(YELLOW);
 }
@@ -544,8 +559,8 @@ void Get_IMU_Data(uint8_t CALL){
 	Timer2 = TIM2->CNT;
 	loop_timer = Timer2- Timer2_prev;
 	Timer2_prev = Timer2;
-	float dt = (float) loop_timer/1000000.0f;
-	dtt = dt;
+	float dt = (float) loop_timer/TIMER_COUNT_TO_DT;
+	Time_delta = dt;
 
 	int16_t ax_raw = 0, ay_raw = 0, az_raw = 0; //variables to store accelerometer raw data
 	float ax = 0, ay = 0, az = 0; // float used for quaternions
@@ -557,9 +572,9 @@ void Get_IMU_Data(uint8_t CALL){
 
 	SPI_Read(ICM20948_BANK_0, ICM20948_ACC_DATA, sizeof(Data_Array), Data_Array);
 
-	ax_raw = Data_Array[0] << 8 | Data_Array[1];
-	ay_raw = Data_Array[2] << 8 | Data_Array[3];
-	az_raw = Data_Array[4] << 8 | Data_Array[5];
+	ax_raw = Data_Array[0] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[1];
+	ay_raw = Data_Array[2] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[3];
+	az_raw = Data_Array[4] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[5];
 
 	gx_raw = Data_Array[6]  << 8 | Data_Array[7];
 	gy_raw = Data_Array[8]  << 8 | Data_Array[9];
@@ -709,7 +724,7 @@ void Check_IMU_Output(void){
 
 void Check_Receiver_Output(void){
 
-	while(Trottle_channel < 990 || Trottle_channel > 1020 || Yaw_channel < 1400){
+	while(Trottle_channel < TROTTLE_LOW || Trottle_channel > TROTTLE_HIGH || Yaw_channel < YAW_LOW){
 
 		Set_LED_Colour(CYAN);
 		HAL_Delay(100);
@@ -861,7 +876,7 @@ int main(void)
 	          send_packet();
 	      }
 
-	  if (Yaw_channel < 1050 && Trottle_channel < 1050 && Trottle_channel > 980){
+	  if (Yaw_channel < 1050 && Trottle_channel < TROTTLE_HIGH && Trottle_channel > TROTTLE_LOW){
 		  Start = 1;
 		  Set_LED_Colour(BLUE);
 	  }
@@ -875,7 +890,7 @@ int main(void)
 
 	  }
 
-	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Trottle_channel < 1050){
+	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Trottle_channel < TROTTLE_HIGH){
 		  Start = 2;
 
 		  Set_LED_Colour(GREEN);
