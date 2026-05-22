@@ -318,6 +318,7 @@ static inline float Read_voltage(void);
 static inline void Set_LED_Colour(uint8_t colour);
 void Check_IMU_Output(void);
 void Check_Receiver_Output(void);
+void Rotate_IMU_Frame(float* rx, float* ry, float* rz);
 
 /* USER CODE END PFP */
 
@@ -588,6 +589,8 @@ void Get_IMU_Data(uint8_t CALL){
 	gy = (float)gy_raw * Gyro_unit;
 	gz = (float)gz_raw * Gyro_unit;
 
+	Rotate_IMU_Frame(&gx, &gy, &gz);
+
     Gyro_Roll_rate  = Gyro_Roll_rate  * Gyro_comp_Alpha + gx * (1 - Gyro_comp_Alpha);
     Gyro_Pitch_rate = Gyro_Pitch_rate * Gyro_comp_Alpha - gy * (1 - Gyro_comp_Alpha);
     Gyro_Yaw_rate   = Gyro_Yaw_rate   * Gyro_comp_Alpha - gz * (1 - Gyro_comp_Alpha);
@@ -607,18 +610,8 @@ void Get_IMU_Data(uint8_t CALL){
 	ay /= norm;
 	az /= norm;
 
-	float cr = cosf(Acc_roll_offset  * DEG_TO_RAD);
-	float sr = sinf(Acc_roll_offset  * DEG_TO_RAD);
-	float cp = cosf(Acc_pitch_offset * DEG_TO_RAD);
-	float sp = sinf(Acc_pitch_offset * DEG_TO_RAD);
-
-	float ax2 =  cp*ax + sp*az;
-	float ay2 =  sr*sp*ax + cr*ay - sr*cp*az;
-	float az2 = -cr*sp*ax + sr*ay + cr*cp*az;
-
-	ax = ax2;
-	ay = ay2;
-	az = az2;
+	Rotate_IMU_Frame(&ax, &ay, &az);
+	Rotate_IMU_Frame(&mx, &my, &mz);
 
     Acc_Roll  =  atan2f(ay, az);
     Acc_Pitch = -asinf(fmaxf(-1.0f, fminf(1.0f, ax)));
@@ -701,6 +694,22 @@ void Get_IMU_Data(uint8_t CALL){
     Roll_angle  = (atan2f(2*(q[0]*q[1] + q[2]*q[3]), 1 - 2*(q[1]*q[1] + q[2]*q[2]))) * RAD_TO_DEG;
     Pitch_angle = -(asinf(2.0f * (q[0]*q[2] - q[3]*q[1]))) * RAD_TO_DEG;
     Yaw_angle   = -(atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
+}
+
+void Rotate_IMU_Frame(float* rx, float* ry, float* rz){
+
+	float cr = cosf(Acc_roll_offset  * DEG_TO_RAD);
+	float sr = sinf(Acc_roll_offset  * DEG_TO_RAD);
+	float cp = cosf(Acc_pitch_offset * DEG_TO_RAD);
+	float sp = sinf(Acc_pitch_offset * DEG_TO_RAD);
+
+	float rx2 =  cp*(*rx) + sp*(*rz);
+	float ry2 =  sr*sp*(*rx) + cr*(*ry) - sr*cp*(*rz);
+	float rz2 = -cr*sp*(*rx) + sr*(*ry) + cr*cp*(*rz);
+
+	*rx = rx2;
+	*ry = ry2;
+	*rz = rz2;
 }
 
 void Check_IMU_Output(void){
@@ -868,7 +877,7 @@ int main(void)
 //		  magz_min = Magz;
 //	  }
 
-	  float data[14] = {mx, my, mz, Roll_angle, Pitch_angle, Yaw_angle, ESC_1_Pulse, ESC_2_Pulse,
+	  float data[14] = {mx, my, mz, Roll_angle, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
 			  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
 
 	  if (tx_ready) {
