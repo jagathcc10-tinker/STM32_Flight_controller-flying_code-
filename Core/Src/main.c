@@ -611,7 +611,7 @@ void Get_IMU_Data(uint8_t CALL){
 	az /= norm;
 
 	Rotate_IMU_Frame(&ax, &ay, &az);
-	Rotate_IMU_Frame(&mx, &my, &mz);
+	//Rotate_IMU_Frame(&mx, &my, &mz);
 
     Acc_Roll  =  atan2f(ay, az);
     Acc_Pitch = -asinf(fmaxf(-1.0f, fminf(1.0f, ax)));
@@ -637,36 +637,36 @@ void Get_IMU_Data(uint8_t CALL){
     float ey = ((az*vx) - (ax*vz));
     float ez = ((ax*vy) - (ay*vx));
 
-    float hx = 2.0f * mx * (0.5f - q[2]*q[2] - q[3]*q[3])
-             + 2.0f * my * (q[1]*q[2] - q[0]*q[3])
-             + 2.0f * mz * (q[1]*q[3] + q[0]*q[2]);
-
-    float hy = 2.0f * mx * (q[1]*q[2] + q[0]*q[3])
-             + 2.0f * my * (0.5f - q[1]*q[1] - q[3]*q[3])
-             + 2.0f * mz * (q[2]*q[3] - q[0]*q[1]);
-
-    float bx = sqrtf(hx*hx + hy*hy);
-
-    float bz = 2.0f * mx * (q[1]*q[3] - q[0]*q[2])
-             + 2.0f * my * (q[2]*q[3] + q[0]*q[1])
-             + 2.0f * mz * (0.5f - q[1]*q[1] - q[2]*q[2]);
-
-    float wx = 2.0f * bx * (0.5f - q[2]*q[2] - q[3]*q[3])
-             + 2.0f * bz * (q[1]*q[3] - q[0]*q[2]);
-
-    float wy = 2.0f * bx * (q[1]*q[2] - q[0]*q[3])
-             + 2.0f * bz * (q[0]*q[1] + q[2]*q[3]);
-
-    //float wz = 2.0f * bx * (q[0]*q[2] + q[1]*q[3])
-             //+ 2.0f * bz * (0.5f - q[1]*q[1] - q[2]*q[2]);
-
-    //float emx = (my*wz - mz*wy);
-    //float emy = (mz*wx - mx*wz);
-    float emz = (mx*wy - my*wx);
-
-    //gx += kp_mag*emx;
-    //gy += kp_mag*emy;
-    gz += kp_mag*emz;
+//    float hx = 2.0f * mx * (0.5f - q[2]*q[2] - q[3]*q[3])
+//             + 2.0f * my * (q[1]*q[2] - q[0]*q[3])
+//             + 2.0f * mz * (q[1]*q[3] + q[0]*q[2]);
+//
+//    float hy = 2.0f * mx * (q[1]*q[2] + q[0]*q[3])
+//             + 2.0f * my * (0.5f - q[1]*q[1] - q[3]*q[3])
+//             + 2.0f * mz * (q[2]*q[3] - q[0]*q[1]);
+//
+//    float bx = sqrtf(hx*hx + hy*hy);
+//
+//    float bz = 2.0f * mx * (q[1]*q[3] - q[0]*q[2])
+//             + 2.0f * my * (q[2]*q[3] + q[0]*q[1])
+//             + 2.0f * mz * (0.5f - q[1]*q[1] - q[2]*q[2]);
+//
+//    float wx = 2.0f * bx * (0.5f - q[2]*q[2] - q[3]*q[3])
+//             + 2.0f * bz * (q[1]*q[3] - q[0]*q[2]);
+//
+//    float wy = 2.0f * bx * (q[1]*q[2] - q[0]*q[3])
+//             + 2.0f * bz * (q[0]*q[1] + q[2]*q[3]);
+//
+//    //float wz = 2.0f * bx * (q[0]*q[2] + q[1]*q[3])
+//             //+ 2.0f * bz * (0.5f - q[1]*q[1] - q[2]*q[2]);
+//
+//    //float emx = (my*wz - mz*wy);
+//    //float emy = (mz*wx - mx*wz);
+//    float emz = (mx*wy - my*wx);
+//
+//    //gx += kp_mag*emx;
+//    //gy += kp_mag*emy;
+//    //gz += kp_mag*emz;
 
     gx += kp_acc*ex;
     gy += kp_acc*ey;
@@ -877,7 +877,7 @@ int main(void)
 //		  magz_min = Magz;
 //	  }
 
-	  float data[14] = {mx, my, mz, Roll_angle, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
+	  float data[14] = {AL_Pitch, AL_Roll, short_switch_left_channel, Roll_angle, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
 			  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
 
 	  if (tx_ready) {
@@ -957,6 +957,10 @@ int main(void)
 	  if(short_switch_left_channel < 1500){
 		  AL_Pitch = Pitch_angle*10;
 		  AL_Roll = Roll_angle*10;
+	  }
+	  else{
+		  AL_Pitch = 0;
+		  AL_Roll = 0;
 	  }
 
 	  Pitch_Offset = 0;
