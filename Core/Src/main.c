@@ -206,6 +206,8 @@ uint16_t loop_counter = 0;
 uint8_t  toggle = 0;
 uint8_t  Start = 0;
 float dtt = 0;
+int16_t blackbox[60000];
+uint32_t head = 0;
 
 /*--------------------
   VOLTAGE VARIABLES
@@ -844,6 +846,8 @@ int main(void)
   Check_Receiver_Output();
   HAL_Delay(10);
   Com_Voltage = Read_voltage();
+  blackbox[0] = 0x1111;
+  head++;
 
   /* USER CODE END 2 */
 
@@ -877,13 +881,34 @@ int main(void)
 //		  magz_min = Magz;
 //	  }
 
-	  float data[14] = {AL_Pitch, AL_Roll, short_switch_left_channel, Roll_angle, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
-			  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0, 0};
+	  if (long_switch_right_channel < 1600 && long_switch_right_channel > 1400){
 
-	  if (tx_ready) {
-	          prepare_packet(data);
-	          send_packet();
-	      }
+		  float data[14] = {blackbox[0], blackbox[1], blackbox[2], blackbox[3], long_switch_right_channel, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
+				  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
+
+		  if (tx_ready) {
+		          prepare_packet(data);
+		          send_packet();
+		      }
+	  }
+	  else if (long_switch_right_channel < 1100 && long_switch_right_channel > 900){
+		  blackbox[head] = (int16_t)(Gyro_Pitch_rate * 100.0f);
+		  blackbox[head+1] = (int16_t)(PID_Pitch_error * 10.0f);
+		  blackbox[head+2] = (int16_t)(Pitch_Out * 10.0f);
+		  head += 3;
+	  }
+	  else if (long_switch_right_channel < 2100 && long_switch_right_channel > 1900){
+		  for(int i = 1; i <= (sizeof(blackbox)/sizeof(blackbox[0])); i += 3){
+			  float data[14] = {blackbox[i], blackbox[i+1], blackbox[i+2], 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
+			  if (tx_ready) {
+			          prepare_packet(data);
+			          send_packet();
+			      }
+			  HAL_Delay(4);
+		  }
+	  }
+
 
 	  if (Yaw_channel < 1050 && Trottle_channel < TROTTLE_HIGH && Trottle_channel > TROTTLE_LOW){
 		  Start = 1;
