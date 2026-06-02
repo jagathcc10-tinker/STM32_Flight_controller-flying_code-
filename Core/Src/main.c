@@ -138,6 +138,12 @@ typedef struct __attribute__((packed)) {
     uint8_t  crc;        // optional checksum
 } TxPacket;
 
+typedef struct{
+	int16_t Pitch_Gyro_data;
+	int16_t Pitch_Set_point;
+	int16_t Pitch_out;
+}LogSamples;
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -206,7 +212,7 @@ uint16_t loop_counter = 0;
 uint8_t  toggle = 0;
 uint8_t  Start = 0;
 float dtt = 0;
-int16_t blackbox[60000];
+static LogSamples blackbox[10000];
 uint32_t head = 0;
 
 /*--------------------
@@ -846,8 +852,6 @@ int main(void)
   Check_Receiver_Output();
   HAL_Delay(10);
   Com_Voltage = Read_voltage();
-  blackbox[0] = 0x1111;
-  head++;
 
   /* USER CODE END 2 */
 
@@ -881,9 +885,9 @@ int main(void)
 //		  magz_min = Magz;
 //	  }
 
-	  if (long_switch_right_channel < 1600 && long_switch_right_channel > 1400){
+	  if (pot_left_channel < 1600 && pot_left_channel > 1400){
 
-		  float data[14] = {blackbox[0], blackbox[1], blackbox[2], blackbox[3], long_switch_right_channel, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
+		  float data[14] = {blackbox[0].Pitch_Gyro_data, blackbox[0].Pitch_Set_point, blackbox[0].Pitch_out, 0, long_switch_right_channel, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
 				  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
 
 		  if (tx_ready) {
@@ -891,20 +895,24 @@ int main(void)
 		          send_packet();
 		      }
 	  }
-	  else if (long_switch_right_channel < 1100 && long_switch_right_channel > 900){
-		  blackbox[head] = (int16_t)(Gyro_Pitch_rate * 100.0f);
-		  blackbox[head+1] = (int16_t)(PID_Pitch_error * 10.0f);
-		  blackbox[head+2] = (int16_t)(Pitch_Out * 10.0f);
-		  head += 3;
-	  }
-	  else if (long_switch_right_channel < 2100 && long_switch_right_channel > 1900){
-		  for(int i = 1; i <= (sizeof(blackbox)/sizeof(blackbox[0])); i += 3){
-			  float data[14] = {blackbox[i], blackbox[i+1], blackbox[i+2], 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+	  else if (pot_left_channel < 1100 && pot_left_channel > 900){
+		  blackbox[head].Pitch_Gyro_data = (int16_t)(Gyro_Pitch_rate * 100.0f);
+		  blackbox[head].Pitch_Set_point = (int16_t)(Pitch_Offset * 10.0f);
+		  blackbox[head].Pitch_out = (int16_t)(Pitch_Out * 10.0f);
+		  head++;
 
-			  if (tx_ready) {
-			          prepare_packet(data);
-			          send_packet();
-			      }
+		  if (head >= ((sizeof(blackbox)/sizeof(blackbox[0]) - 1))) head = ((sizeof(blackbox)/sizeof(blackbox[0])) - 1);
+
+	  }
+	  else if (pot_left_channel < 2100 && pot_left_channel > 1900 && Start == 0){
+		  for(int i = 0; i < head; i++){
+			  float data[14] = {blackbox[i].Pitch_Gyro_data, blackbox[i].Pitch_Set_point, blackbox[i].Pitch_out, 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
+			  while(!tx_ready);
+
+			  prepare_packet(data);
+			  send_packet();
+
 			  HAL_Delay(4);
 		  }
 	  }
