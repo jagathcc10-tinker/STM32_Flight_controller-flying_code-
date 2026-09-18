@@ -42,22 +42,22 @@
 #define ICM20948_GYRO_500ds 		0x03	//gyro configuration register value to be set for 500ds max range and 65.5 per degree per second
 #define ICM20948_ACC_8g 			0x05	//accelerometer configuration register value to be set for 8g max range and 4096 per g
 #define MAX_STARTUP_TILT			10      //degrees tilt acceptable while starting up
-#define ESC_MAX_PULSE  				2000
-#define ESC_MIN_PULSE				1000
-#define MAG_DATA_READ_LENGTH		9
-#define GYRO_CALIB_COUNT			3000
-#define TROTTLE_HIGH			 	1050
-#define TROTTLE_LOW				    950
-#define YAW_LOW						1400
-#define YAW_HIGH 					1600
+#define ESC_MAX_PULSE  				2000	//Maximum pulse length accepted by the esc
+#define ESC_MIN_PULSE				1000	//Minimum pulse length accepted by the esc
+#define MAG_DATA_READ_LENGTH		9		//Bytes to read from magnetometer
+#define GYRO_CALIB_COUNT			3000	//Number of samples to calibrate gyro (more samples = better calibration but slower startup)
+#define TROTTLE_HIGH			 	1050	//Highest acceptable trottle at startup
+#define TROTTLE_LOW				    950		//Lowest acceptable trottle at startup
+#define YAW_LOW						1400	//Lowest acceptable yaw at startup (used for arming)
+#define YAW_HIGH 					1600	//Highest acceptable trottle at startup (used for disarming)
 
 /*--------------------
   FIXED DEFINITIONS
   --------------------*/
-#define GPIO_RESET_BIT_SHIFT        16
-#define LOAD_HIGH_BYTE_BIT_SHIFT    8
-#define ADC_TO_VOLTAGE_CON_FACTOR   0.003153
-#define TIMER_COUNT_TO_DT           1000000
+#define GPIO_RESET_BIT_SHIFT        16		//Bits to shift to reset a set pin
+#define LOAD_HIGH_BYTE_BIT_SHIFT    8		//Bits to shift for loading the next byte
+#define ADC_TO_VOLTAGE_CON_FACTOR   0.003153//Conversion factor to convert raw ADC reading to voltage
+#define TIMER_COUNT_TO_DT           1000000	//Conversion factor for raw to timer count to dt in milliseconds
 
 //ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
@@ -885,9 +885,9 @@ int main(void)
 //		  magz_min = Magz;
 //	  }
 
-	  if (pot_left_channel < 1600 && pot_left_channel > 1400){
+	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 
-		  float data[14] = {blackbox[0].Pitch_Gyro_data, blackbox[0].Pitch_Set_point, blackbox[0].Pitch_out, 0, long_switch_right_channel, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
+		  float data[14] = {blackbox[0].Pitch_Gyro_data, blackbox[0].Pitch_Set_point, blackbox[0].Pitch_out, 0, short_switch_right_channel, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
 				  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
 
 		  if (tx_ready) {
@@ -895,7 +895,7 @@ int main(void)
 		          send_packet();
 		      }
 	  }
-	  else if (pot_left_channel < 1100 && pot_left_channel > 900){
+	  else if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
 		  blackbox[head].Pitch_Gyro_data = (int16_t)(Gyro_Pitch_rate * 100.0f);
 		  blackbox[head].Pitch_Set_point = (int16_t)(Pitch_Offset * 10.0f);
 		  blackbox[head].Pitch_out = (int16_t)(Pitch_Out * 10.0f);
@@ -904,7 +904,7 @@ int main(void)
 		  if (head >= ((sizeof(blackbox)/sizeof(blackbox[0]) - 1))) head = ((sizeof(blackbox)/sizeof(blackbox[0])) - 1);
 
 	  }
-	  else if (pot_left_channel < 2100 && pot_left_channel > 1900 && Start == 0){
+	  else if (short_switch_right_channel < 2100 && short_switch_right_channel > 1900 && Start == 0){
 		  for(int i = 0; i < head; i++){
 			  float data[14] = {blackbox[i].Pitch_Gyro_data, blackbox[i].Pitch_Set_point, blackbox[i].Pitch_out, 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
@@ -987,7 +987,7 @@ int main(void)
 		  Pitch_D_GAIN = D_pitch_min + pot_pitch_D * (D_pitch_max - D_pitch_min);
 	  }
 
-	  if(short_switch_left_channel < 1500){
+	  if(short_switch_left_channel <= 1500){
 		  AL_Pitch = Pitch_angle*10;
 		  AL_Roll = Roll_angle*10;
 	  }
