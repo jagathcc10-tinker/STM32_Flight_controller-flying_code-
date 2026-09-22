@@ -30,6 +30,29 @@
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
 
+typedef struct __attribute__((packed)) {
+    uint8_t  header;     // optional sync byte
+    float    data[15];
+    uint8_t  crc;        // optional checksum
+} TxPacket;
+
+typedef struct{
+	int16_t Pitch_Gyro_data;
+	int16_t Pitch_Set_point;
+	int16_t Pitch_out;
+}LogSamples;
+
+typedef struct{
+	float kp, ki, kd;
+	float integrator;
+	float mesurment_prev;
+	float d_alpha;
+	float d_filtered;
+	float i_limit;
+	float out_limit;
+}pid_t;
+
+
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -50,6 +73,8 @@
 #define TROTTLE_LOW				    950		//Lowest acceptable trottle at startup
 #define YAW_LOW						1400	//Lowest acceptable yaw at startup (used for arming)
 #define YAW_HIGH 					1600	//Highest acceptable trottle at startup (used for disarming)
+#define DEAD_BAND					3		//Deadband to allow for some stick measurment error and ease of flight
+#define STICK_SENSITIVITY			0.3		//us to degree conversion ratio, 1us stick movement * STICK_SENSITITY = deg of movement
 
 /*--------------------
   FIXED DEFINITIONS
@@ -111,10 +136,19 @@
 
 #define IBUS_BUFFER_SIZE 64
 
+#define ACC_CALL true
+#define NOT_ACC_CALL false
+
 #define OFF		0
 #define RED		1
 #define GREEN   2
 #define BLUE    4
+
+/* USER CODE END PD */
+
+/* Private macro -------------------------------------------------------------*/
+/* USER CODE BEGIN PM */
+
 #define YELLOW  RED + GREEN
 #define MAGENTA RED + BLUE
 #define CYAN    GREEN + BLUE
@@ -124,30 +158,6 @@
 #define RAD_TO_DEG (180/M_PI)
 
 #define TIM3_preset ((1000000 / Loop_speed) - 1)
-
-#define ACC_CALL true
-#define NOT_ACC_CALL false
-
-/*--------------------
-  TYPE DEFINITIONS
-  --------------------*/
-
-typedef struct __attribute__((packed)) {
-    uint8_t  header;     // optional sync byte
-    float    data[15];
-    uint8_t  crc;        // optional checksum
-} TxPacket;
-
-typedef struct{
-	int16_t Pitch_Gyro_data;
-	int16_t Pitch_Set_point;
-	int16_t Pitch_out;
-}LogSamples;
-
-/* USER CODE END PD */
-
-/* Private macro -------------------------------------------------------------*/
-/* USER CODE BEGIN PM */
 
 /* USER CODE END PM */
 
@@ -170,12 +180,12 @@ DMA_HandleTypeDef hdma_usart2_tx;
 /*--------------------
   TUNABLE VARIABLES
   --------------------*/
-// PID maximums
-const int16_t Pitch_Max_Out = 400, Roll_Max_Out = 400, Yaw_Max_Out = 400;
-const int16_t Pitch_I_Max = 300,   Roll_I_Max = 300,   Yaw_I_Max = 200;
 
 //PID tuning enable
 bool Tune_roll_P = false, Tune_roll_I = false, Tune_roll_D = false, Tune_pitch_P = false, Tune_pitch_I = false, Tune_pitch_D = false;
+
+//acro mode boolean
+bool acro_mode = true;
 
 // P, I, D tuning max and min (temporary only used while PID tuning)
 const float P_roll_max = 3.0f,  P_roll_min = 0.8f;
@@ -187,9 +197,38 @@ const float I_pitch_max = 0.4f,  I_pitch_min = 0.1f;
 const float D_pitch_max = 12.0f, D_pitch_min = 3.0f;
 
 // PID Gains
-float Pitch_P_GAIN = 1.2f, Pitch_I_GAIN = 0.010f, Pitch_D_GAIN = 8.0f;
-float Roll_P_GAIN = 1.2f,  Roll_I_GAIN = 0.015f,  Roll_D_GAIN = 10.0f;
-float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 10.0f;
+// Pitch
+pid_t Pitch_Rate_PID = {
+	.kp = 1.2f, .ki = 0.015f, .kd = 10.0f,
+	.d_alpha = 0.7f,
+	.i_limit = 200.0f, .out_limit = 400.0f
+};
+pid_t Pitch_Angle_PID = {
+	.kp = 4.0f, .ki = 0.0f, .kd = 0.0f,
+	.i_limit = 50.0f, .out_limit = 250.0f
+};
+
+//Roll
+pid_t Roll_Rate_PID = {
+	.kp = 1.2f, .ki = 0.015f, .kd = 10.0f,
+	.d_alpha = 0.7f,
+	.i_limit = 200.0f, .out_limit = 400.0f
+};
+pid_t Roll_Angle_PID = {
+	.kp = 4.0f, .ki = 0.0f, .kd = 0.0f,
+	.i_limit = 50.0f, .out_limit = 250.0f
+};
+
+// Yaw
+pid_t Yaw_Rate_PID = {
+	.kp = 4.0f, .ki = 0.02f, .kd = 10.0f,
+	.d_alpha = 0.7f,
+	.i_limit = 200.0f, .out_limit = 400.0f
+};
+pid_t Yaw_Angle_PID = {
+	.kp = 0.0f, .ki = 0.0f, .kd = 0.0f,
+	.i_limit = 50.0f, .out_limit = 250.0f
+};
 
 // Alpha and filter
 
@@ -323,6 +362,7 @@ void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 rea
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
 static inline float Read_voltage(void);
+float update_pid(pid_t *p, float setpoint, float measurment, float dt);
 static inline void Set_LED_Colour(uint8_t colour);
 void Check_IMU_Output(void);
 void Check_Receiver_Output(void);
@@ -386,6 +426,29 @@ static inline float Read_voltage(void){
 	 uint16_t reading = HAL_ADC_GetValue(&hadc1);
 	 float voltage = (float)reading * ADC_TO_VOLTAGE_CON_FACTOR;
 	 return voltage;
+}
+
+float update_pid(pid_t *p, float setpoint, float measurment, float dt){
+
+	float error = setpoint - measurment;
+
+	float p_term = p->kp * error;
+
+	p->integrator += error * dt;
+	if(p->integrator > p->i_limit) p->integrator =  p->i_limit/p->ki;
+	if(p->integrator < p->i_limit) p->integrator = -p->i_limit/p->ki;
+	float i_term = p->ki * p->integrator;
+
+	float d_raw = -p->kd * (measurment - p->mesurment_prev) / dt;
+	p->mesurment_prev = measurment;
+
+	p->d_filtered = (p->d_filtered * p->d_alpha) + (d_raw * (1.0f - p->d_alpha));
+	float d_term = p->d_filtered;
+
+	float out = p_term + i_term + d_term;
+	if(out > p->out_limit) out =  p->out_limit;
+	if(out > p->out_limit) out = -p->out_limit;
+	return out;
 }
 
 static inline void Set_LED_Colour(uint8_t colour){
@@ -777,8 +840,6 @@ void send_packet(void)
     }
 }
 
-
-
 /* USER CODE END 0 */
 
 /**
@@ -964,110 +1025,119 @@ int main(void)
 
 	  if(Tune_roll_P){
 		  float pot_roll_P = (float)(pot_left_channel - 1000) / 1000.0f;
-		  Roll_P_GAIN = P_roll_min + pot_roll_P * (P_roll_max - P_roll_min);
+		  Roll_Rate_PID.kp = P_roll_min + pot_roll_P * (P_roll_max - P_roll_min);
 	  }
 	  if(Tune_roll_I){
 		  float pot_roll_I = (float)(pot_left_channel - 1000) / 1000.0f;
-		  Roll_I_GAIN = I_roll_min + pot_roll_I * (I_roll_max - I_roll_min);
+		  Roll_Rate_PID.ki = I_roll_min + pot_roll_I * (I_roll_max - I_roll_min);
 	  }
 	  if(Tune_roll_D){
 		  float pot_roll_D = (float)(pot_left_channel - 1000) / 1000.0f;
-		  Roll_D_GAIN = D_roll_min + pot_roll_D * (D_roll_max - D_roll_min);
+		  Roll_Rate_PID.kd = D_roll_min + pot_roll_D * (D_roll_max - D_roll_min);
 	  }
 
 	  if(Tune_pitch_P){
 		  float pot_pitch_P = (float)(pot_left_channel - 1000) / 1000.0f;
-		  Pitch_P_GAIN = P_pitch_min + pot_pitch_P * (P_pitch_max - P_pitch_min);
+		  Pitch_Rate_PID.kp = P_pitch_min + pot_pitch_P * (P_pitch_max - P_pitch_min);
 	  }
 	  if(Tune_pitch_I){
 		  float pot_pitch_I = (float)(pot_left_channel - 1000) / 1000.0f;
-		  Pitch_I_GAIN = I_pitch_min + pot_pitch_I * (I_pitch_max - I_pitch_min);
+		  Pitch_Rate_PID.ki = I_pitch_min + pot_pitch_I * (I_pitch_max - I_pitch_min);
 	  }
 	  if(Tune_pitch_D){
 		  float pot_pitch_D = (float)(pot_left_channel - 1000) / 1000.0f;
-		  Pitch_D_GAIN = D_pitch_min + pot_pitch_D * (D_pitch_max - D_pitch_min);
+		  Pitch_Rate_PID.kd = D_pitch_min + pot_pitch_D * (D_pitch_max - D_pitch_min);
 	  }
 
 	  if(short_switch_left_channel <= 1500){
-		  AL_Pitch = Pitch_angle*10;
-		  AL_Roll = Roll_angle*10;
+		  acro_mode = false;
 	  }
 	  else{
-		  AL_Pitch = 0;
-		  AL_Roll = 0;
+		  acro_mode = true;
 	  }
 
 	  Pitch_Offset = 0;
-	  if(Pitch_channel > 1508)Pitch_Offset = Pitch_channel - 1508;
-	  else if(Pitch_channel < 1492)Pitch_Offset = Pitch_channel - 1492;
-
-	  Pitch_Offset -= AL_Pitch ;
-	  Pitch_Offset /= 3.0;
+	  if(Pitch_channel > (1500 + DEAD_BAND))Pitch_Offset = (Pitch_channel - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
+	  else if(Pitch_channel < (1500 - DEAD_BAND))Pitch_Offset = (Pitch_channel - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
 
 	  Roll_Offset = 0;
-	  if(Roll_channel > 1508)Roll_Offset = Roll_channel - 1508;
-	  else if(Roll_channel < 1492)Roll_Offset = Roll_channel - 1492;
-
-	  Roll_Offset -= AL_Roll ;
-	  Roll_Offset /= 3.0;
+	  if(Roll_channel > (1500 + DEAD_BAND))Roll_Offset = (Roll_channel - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
+	  else if(Roll_channel < (1500 - DEAD_BAND))Roll_Offset = (Roll_channel - (1500 - DEAD_BAND)*STICK_SENSITIVITY);
 
 	  if(Trottle_channel < 1050) Yaw_Offset = 0;
 	  else{
 		  Yaw_Offset = 0;
-		  if(Yaw_channel > 1508)Yaw_Offset = (Yaw_channel - 1508)*0.3;
-		  else if(Yaw_channel < 1492)Yaw_Offset = (Yaw_channel - 1492)*0.3;
+		  if(Yaw_channel > (1500 + DEAD_BAND))Yaw_Offset = (Yaw_channel - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
+		  else if(Yaw_channel < (1500 - DEAD_BAND))Yaw_Offset = (Yaw_channel - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
 	  }
 
 	  //---------------------------------------------------------------------------------------------------------------------------------------------------
 	  // Pitch block
 	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-	  PID_Pitch_error = Gyro_Pitch_rate - Pitch_Offset;
-	  Pitch_P_Out = Pitch_P_GAIN * PID_Pitch_error;
 
-	  Pitch_I_Out += Pitch_I_GAIN * PID_Pitch_error;
-	  if(Pitch_I_Out > Pitch_I_Max) Pitch_I_Out = Pitch_I_Max;
-	  else if(Pitch_I_Out < Pitch_I_Max * -1) Pitch_I_Out = Pitch_I_Max * -1;
+	  float Pitch_desired, Roll_desired;
 
-	  Pitch_D_Out = (Pitch_D_Out * D_gain_Alpha_pitch) + (Pitch_D_GAIN * (Gyro_Pitch_rate - Pitch_Rate_Prv_Offset)) * (1.0f - D_gain_Alpha_pitch);
-	  Pitch_Rate_Prv_Offset = Gyro_Pitch_rate;
+	  if(acro_mode){
+		  Pitch_desired = Pitch_Offset;
+		  Roll_desired = Roll_Offset;
+	  }
+	  else{
+		  Pitch_desired = update_pid(&Pitch_Angle_PID, Pitch_Offset, Pitch_angle, Time_delta);
+		  Roll_desired = update_pid(&Roll_Angle_PID, Roll_Offset, Roll_angle, Time_delta);
+	  }
 
-	  Pitch_Out = Pitch_P_Out + Pitch_I_Out + Pitch_D_Out;
-	  if(Pitch_Out > Pitch_Max_Out) Pitch_Out = Pitch_Max_Out;
-	  else if(Pitch_Out < Pitch_Max_Out * -1) Pitch_Out = Pitch_Max_Out * -1;
+	  Pitch_Out = update_pid(&Pitch_Rate_PID, Pitch_desired, Gyro_Pitch_rate, Time_delta);
+	  Roll_Out = update_pid(&Roll_Rate_PID, Roll_desired, Gyro_Roll_rate, Time_delta);
+	  Yaw_Out = update_pid(&Yaw_Rate_PID, Yaw_Offset, Gyro_Yaw_rate, Time_delta);
 
-	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-	  // Roll block
-	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-	  PID_Roll_error = Gyro_Roll_rate - Roll_Offset;
-	  Roll_P_Out = Roll_P_GAIN * PID_Roll_error;
 
-	  Roll_I_Out += Roll_I_GAIN * PID_Roll_error;
-	  if(Roll_I_Out > Roll_I_Max) Roll_I_Out = Roll_I_Max;
-	  else if(Roll_I_Out < Roll_I_Max * -1) Roll_I_Out = Roll_I_Max * -1;
-
-	  Roll_D_Out = (Roll_D_Out * D_gain_Alpha_roll) + (Roll_D_GAIN * (Gyro_Roll_rate - Roll_Rate_Prv_Offset)) * (1.0f - D_gain_Alpha_roll);
-	  Roll_Rate_Prv_Offset = Gyro_Roll_rate;
-
-	  Roll_Out = Roll_P_Out + Roll_I_Out + Roll_D_Out;
-	  if(Roll_Out > Roll_Max_Out) Roll_Out = Roll_Max_Out;
-	  else if(Roll_Out < Roll_Max_Out * -1) Roll_Out = Roll_Max_Out * -1;
-
-	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-	  // Yaw block
-	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-	  PID_Yaw_error = Gyro_Yaw_rate - Yaw_Offset;
-	  Yaw_P_Out = Yaw_P_GAIN * PID_Yaw_error;
-
-	  Yaw_I_Out += Yaw_I_GAIN * PID_Yaw_error;
-	  if(Yaw_I_Out > Yaw_I_Max) Yaw_I_Out = Yaw_I_Max;
-	  else if(Yaw_I_Out < Yaw_I_Max * -1) Yaw_I_Out = Yaw_I_Max * -1;
-
-	  Yaw_D_Out = Yaw_D_GAIN * (Gyro_Yaw_rate - Yaw_Rate_Prv_Offset);
-	  Yaw_Rate_Prv_Offset =Gyro_Yaw_rate;
-
-	  Yaw_Out = Yaw_P_Out + Yaw_I_Out + Yaw_D_Out;
-	  if(Yaw_Out > Yaw_Max_Out) Yaw_Out = Yaw_Max_Out;
-	  else if(Yaw_Out < Yaw_Max_Out * -1) Yaw_Out = Yaw_Max_Out * -1;
+//	  PID_Pitch_error = Gyro_Pitch_rate - Pitch_Offset;
+//	  Pitch_P_Out = Pitch_P_GAIN * PID_Pitch_error;
+//
+//	  Pitch_I_Out += Pitch_I_GAIN * PID_Pitch_error;
+//	  if(Pitch_I_Out > Pitch_I_Max) Pitch_I_Out = Pitch_I_Max;
+//	  else if(Pitch_I_Out < Pitch_I_Max * -1) Pitch_I_Out = Pitch_I_Max * -1;
+//
+//	  Pitch_D_Out = (Pitch_D_Out * D_gain_Alpha_pitch) + (Pitch_D_GAIN * (Gyro_Pitch_rate - Pitch_Rate_Prv_Offset)) * (1.0f - D_gain_Alpha_pitch);
+//	  Pitch_Rate_Prv_Offset = Gyro_Pitch_rate;
+//
+//	  Pitch_Out = Pitch_P_Out + Pitch_I_Out + Pitch_D_Out;
+//	  if(Pitch_Out > Pitch_Max_Out) Pitch_Out = Pitch_Max_Out;
+//	  else if(Pitch_Out < Pitch_Max_Out * -1) Pitch_Out = Pitch_Max_Out * -1;
+//
+//	  //---------------------------------------------------------------------------------------------------------------------------------------------------
+//	  // Roll block
+//	  //---------------------------------------------------------------------------------------------------------------------------------------------------
+//	  PID_Roll_error = Gyro_Roll_rate - Roll_Offset;
+//	  Roll_P_Out = Roll_P_GAIN * PID_Roll_error;
+//
+//	  Roll_I_Out += Roll_I_GAIN * PID_Roll_error;
+//	  if(Roll_I_Out > Roll_I_Max) Roll_I_Out = Roll_I_Max;
+//	  else if(Roll_I_Out < Roll_I_Max * -1) Roll_I_Out = Roll_I_Max * -1;
+//
+//	  Roll_D_Out = (Roll_D_Out * D_gain_Alpha_roll) + (Roll_D_GAIN * (Gyro_Roll_rate - Roll_Rate_Prv_Offset)) * (1.0f - D_gain_Alpha_roll);
+//	  Roll_Rate_Prv_Offset = Gyro_Roll_rate;
+//
+//	  Roll_Out = Roll_P_Out + Roll_I_Out + Roll_D_Out;
+//	  if(Roll_Out > Roll_Max_Out) Roll_Out = Roll_Max_Out;
+//	  else if(Roll_Out < Roll_Max_Out * -1) Roll_Out = Roll_Max_Out * -1;
+//
+//	  //---------------------------------------------------------------------------------------------------------------------------------------------------
+//	  // Yaw block
+//	  //---------------------------------------------------------------------------------------------------------------------------------------------------
+//	  PID_Yaw_error = Gyro_Yaw_rate - Yaw_Offset;
+//	  Yaw_P_Out = Yaw_P_GAIN * PID_Yaw_error;
+//
+//	  Yaw_I_Out += Yaw_I_GAIN * PID_Yaw_error;
+//	  if(Yaw_I_Out > Yaw_I_Max) Yaw_I_Out = Yaw_I_Max;
+//	  else if(Yaw_I_Out < Yaw_I_Max * -1) Yaw_I_Out = Yaw_I_Max * -1;
+//
+//	  Yaw_D_Out = Yaw_D_GAIN * (Gyro_Yaw_rate - Yaw_Rate_Prv_Offset);
+//	  Yaw_Rate_Prv_Offset =Gyro_Yaw_rate;
+//
+//	  Yaw_Out = Yaw_P_Out + Yaw_I_Out + Yaw_D_Out;
+//	  if(Yaw_Out > Yaw_Max_Out) Yaw_Out = Yaw_Max_Out;
+//	  else if(Yaw_Out < Yaw_Max_Out * -1) Yaw_Out = Yaw_Max_Out * -1;
 
 	  if(Start == 2){
 
