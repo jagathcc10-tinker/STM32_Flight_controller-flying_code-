@@ -187,7 +187,7 @@ const float I_pitch_max = 0.4f,  I_pitch_min = 0.1f;
 const float D_pitch_max = 12.0f, D_pitch_min = 3.0f;
 
 // PID Gains
-float Pitch_P_GAIN = 1.2f, Pitch_I_GAIN = 0.015f, Pitch_D_GAIN = 10.0f;
+float Pitch_P_GAIN = 1.2f, Pitch_I_GAIN = 0.010f, Pitch_D_GAIN = 8.0f;
 float Roll_P_GAIN = 1.2f,  Roll_I_GAIN = 0.015f,  Roll_D_GAIN = 10.0f;
 float Yaw_P_GAIN = 4.0f,     Yaw_I_GAIN = 0.02f,    Yaw_D_GAIN = 10.0f;
 
@@ -334,11 +334,11 @@ void Rotate_IMU_Frame(float* rx, float* ry, float* rz);
 /* USER CODE BEGIN 0 */
 
 //forwards the printf to uart
-int _write(int file, char *ptr, int len){
-
-    HAL_UART_Transmit(&huart2, (uint8_t*)ptr, len, HAL_MAX_DELAY);
-    return len;
-}
+//int _write(int file, char *ptr, int len){
+//
+//    HAL_UART_Transmit(&huart2, (uint8_t*)ptr, len, HAL_MAX_DELAY);
+//    return len;
+//}
 
 void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data){
 
@@ -886,6 +886,7 @@ int main(void)
 //	  }
 
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
+	  //if(1){
 
 		  float data[14] = {blackbox[0].Pitch_Gyro_data, blackbox[0].Pitch_Set_point, blackbox[0].Pitch_out, 0, short_switch_right_channel, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
 				  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
