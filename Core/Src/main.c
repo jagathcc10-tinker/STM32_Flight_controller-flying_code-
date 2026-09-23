@@ -434,10 +434,10 @@ float update_pid(pid_t *p, float setpoint, float measurment){
 
 	float p_term = p->kp * error;
 
-	p->integrator += error;
-	if((p->integrator * p->ki) >  p->i_limit) p->integrator =  p->i_limit/p->ki;
-	if((p->integrator * p->ki) < -p->i_limit) p->integrator = -p->i_limit/p->ki;
-	float i_term = p->ki * p->integrator;
+	p->integrator += p->ki * error;
+	if(p->integrator >  p->i_limit) p->integrator =  p->i_limit;
+	if(p->integrator < -p->i_limit) p->integrator = -p->i_limit;
+	float i_term = p->integrator;
 
 	float d_raw = -p->kd * (measurment - p->mesurment_prev);
 	p->mesurment_prev = measurment;
