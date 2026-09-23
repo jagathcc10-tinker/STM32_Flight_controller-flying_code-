@@ -953,8 +953,8 @@ int main(void)
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
-		  float data[14] = {Gyro_Pitch_rate, Gyro_Roll_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
-				  ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out, Pitch_Offset, Roll_Offset, Yaw_Offset, 0};
+		  float data[14] = {Gyro_Pitch_rate, Pitch_angle, Pitch_channel, Pitch_Rate_PID.mesurment_prev, Pitch_Rate_PID.integrator, Pitch_Rate_PID.d_filtered,
+				  Pitch_Out, Pitch_Offset, 0, 0, 0, 0, 0, 0};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -982,13 +982,13 @@ int main(void)
 		  for(int i = 0; i < head; i++){
 			  float data[14] = {blackbox[i].Pitch_Gyro_data, blackbox[i].Pitch_Set_point, blackbox[i].Pitch_out, blackbox[i].Pitch_prev, 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
-			  if(head % 100 == 0) {
+			  if(i % 100 == 0) {
 				  if(!blink){
 					 Set_LED_Colour(CYAN);
 					 blink = true;
 				  }
 
-			  	  if(blink){
+				  else if(blink){
 			  		  Set_LED_Colour(WHITE);
 			  		  blink = false;
 			  	  }
