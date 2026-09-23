@@ -362,7 +362,7 @@ void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 rea
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
 static inline float Read_voltage(void);
-float update_pid(pid_t *p, float setpoint, float measurment, float dt);
+float update_pid(pid_t *p, float setpoint, float measurment);
 static inline void Set_LED_Colour(uint8_t colour);
 void Check_IMU_Output(void);
 void Check_Receiver_Output(void);
@@ -428,26 +428,26 @@ static inline float Read_voltage(void){
 	 return voltage;
 }
 
-float update_pid(pid_t *p, float setpoint, float measurment, float dt){
+float update_pid(pid_t *p, float setpoint, float measurment){
 
 	float error = setpoint - measurment;
 
 	float p_term = p->kp * error;
 
-	p->integrator += error * dt;
-	if(p->integrator > p->i_limit) p->integrator =  p->i_limit/p->ki;
-	if(p->integrator < p->i_limit) p->integrator = -p->i_limit/p->ki;
+	p->integrator += error;
+	if((p->integrator * p->ki) >  p->i_limit) p->integrator =  p->i_limit/p->ki;
+	if((p->integrator * p->ki) < -p->i_limit) p->integrator = -p->i_limit/p->ki;
 	float i_term = p->ki * p->integrator;
 
-	float d_raw = -p->kd * (measurment - p->mesurment_prev) / dt;
+	float d_raw = -p->kd * (measurment - p->mesurment_prev);
 	p->mesurment_prev = measurment;
 
 	p->d_filtered = (p->d_filtered * p->d_alpha) + (d_raw * (1.0f - p->d_alpha));
 	float d_term = p->d_filtered;
 
 	float out = p_term + i_term + d_term;
-	if(out > p->out_limit) out =  p->out_limit;
-	if(out > p->out_limit) out = -p->out_limit;
+	if(out >  p->out_limit) out =  p->out_limit;
+	if(out < -p->out_limit) out = -p->out_limit;
 	return out;
 }
 
@@ -1082,13 +1082,13 @@ int main(void)
 		  Roll_desired = Roll_Offset;
 	  }
 	  else{
-		  Pitch_desired = update_pid(&Pitch_Angle_PID, Pitch_Offset, Pitch_angle, Time_delta);
-		  Roll_desired = update_pid(&Roll_Angle_PID, Roll_Offset, Roll_angle, Time_delta);
+		  Pitch_desired = update_pid(&Pitch_Angle_PID, Pitch_Offset, Pitch_angle);
+		  Roll_desired = update_pid(&Roll_Angle_PID, Roll_Offset, Roll_angle);
 	  }
 
-	  Pitch_Out = update_pid(&Pitch_Rate_PID, Pitch_desired, Gyro_Pitch_rate, Time_delta);
-	  Roll_Out = update_pid(&Roll_Rate_PID, Roll_desired, Gyro_Roll_rate, Time_delta);
-	  Yaw_Out = update_pid(&Yaw_Rate_PID, Yaw_Offset, Gyro_Yaw_rate, Time_delta);
+	  Pitch_Out = update_pid(&Pitch_Rate_PID, Pitch_desired, Gyro_Pitch_rate);
+	  Roll_Out = update_pid(&Roll_Rate_PID, Roll_desired, Gyro_Roll_rate);
+	  Yaw_Out = update_pid(&Yaw_Rate_PID, Yaw_Offset, Gyro_Yaw_rate);
 
 
 //	  PID_Pitch_error = Gyro_Pitch_rate - Pitch_Offset;
