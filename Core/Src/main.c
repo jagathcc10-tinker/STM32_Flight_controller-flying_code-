@@ -949,8 +949,8 @@ int main(void)
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
-		  float data[14] = {blackbox[0].Pitch_Gyro_data, blackbox[0].Pitch_Set_point, blackbox[0].Pitch_out, 0, short_switch_right_channel, Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_2_Pulse,
-				  ESC_3_Pulse, ESC_4_Pulse, 0, 0, 0};
+		  float data[14] = {Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
+				  ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out, Pitch_Offset, Roll_Offset, Yaw_Offset, 0};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
