@@ -40,6 +40,7 @@ typedef struct{
 	int16_t Pitch_Gyro_data;
 	int16_t Pitch_Set_point;
 	int16_t Pitch_out;
+	int16_t Pitch_prev;
 }LogSamples;
 
 typedef struct{
@@ -186,6 +187,9 @@ bool Tune_roll_P = false, Tune_roll_I = false, Tune_roll_D = false, Tune_pitch_P
 
 //acro mode boolean
 bool acro_mode = true;
+
+//Data collected boolean
+bool Data = false;
 
 // P, I, D tuning max and min (temporary only used while PID tuning)
 const float P_roll_max = 3.0f,  P_roll_min = 0.8f;
@@ -961,14 +965,34 @@ int main(void)
 		  blackbox[head].Pitch_Gyro_data = (int16_t)(Gyro_Pitch_rate * 100.0f);
 		  blackbox[head].Pitch_Set_point = (int16_t)(Pitch_Offset * 10.0f);
 		  blackbox[head].Pitch_out = (int16_t)(Pitch_Out * 10.0f);
+		  blackbox[head].Pitch_prev = (int16_t)(Pitch_Rate_PID.mesurment_prev * 10.0f);
 		  head++;
 
-		  if (head >= ((sizeof(blackbox)/sizeof(blackbox[0]) - 1))) head = ((sizeof(blackbox)/sizeof(blackbox[0])) - 1);
+		  if (head >= (sizeof(blackbox)/sizeof(blackbox[0]) - 1)){
+			  Data = true;
+			  Set_LED_Colour(MAGENTA);
+			  head = ((sizeof(blackbox)/sizeof(blackbox[0])) - 1);
+		  }
 
 	  }
-	  else if (short_switch_right_channel < 2100 && short_switch_right_channel > 1900 && Start == 0){
+	  else if (short_switch_right_channel < 2100 && short_switch_right_channel > 1900 && Start == 0 && head > 10){
+		  bool blink = false;
+		  Set_LED_Colour(WHITE);
+
 		  for(int i = 0; i < head; i++){
 			  float data[14] = {blackbox[i].Pitch_Gyro_data, blackbox[i].Pitch_Set_point, blackbox[i].Pitch_out, 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
+			  if(head % 100 == 0) {
+				  if(!blink){
+					 Set_LED_Colour(CYAN);
+					 blink = true;
+				  }
+
+			  	  if(blink){
+			  		  Set_LED_Colour(WHITE);
+			  		  blink = false;
+			  	  }
+			  }
 
 			  while(!tx_ready);
 
@@ -977,6 +1001,8 @@ int main(void)
 
 			  HAL_Delay(4);
 		  }
+		  head = 0;
+		  Set_LED_Colour(OFF);
 	  }
 
 
@@ -1162,8 +1188,8 @@ int main(void)
 		  if (correction_factor > 1.26f) correction_factor = 1.26f;
 		  else if (correction_factor < 1.0f) correction_factor = 1.0f;
 
-		  if (Com_Voltage > voltage_min) Set_LED_Colour(GREEN);
-		  else Set_LED_Colour(RED);
+		  if (Com_Voltage > voltage_min && !Data) Set_LED_Colour(GREEN);
+		  else if (Com_Voltage <= voltage_min && !Data) Set_LED_Colour(RED);
 
 
 		  ESC_1_Pulse *= correction_factor;
