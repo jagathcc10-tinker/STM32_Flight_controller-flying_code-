@@ -953,7 +953,7 @@ int main(void)
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
-		  float data[14] = {Pitch_angle, Yaw_angle, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
+		  float data[14] = {Gyro_Pitch_rate, Gyro_Roll_rate, Gyro_Yaw_rate, ESC_1_Pulse, ESC_2_Pulse,
 				  ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out, Pitch_Offset, Roll_Offset, Yaw_Offset, 0};
 
 		  if (tx_ready) {
@@ -980,7 +980,7 @@ int main(void)
 		  Set_LED_Colour(WHITE);
 
 		  for(int i = 0; i < head; i++){
-			  float data[14] = {blackbox[i].Pitch_Gyro_data, blackbox[i].Pitch_Set_point, blackbox[i].Pitch_out, 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+			  float data[14] = {blackbox[i].Pitch_Gyro_data, blackbox[i].Pitch_Set_point, blackbox[i].Pitch_out, blackbox[i].Pitch_prev, 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 			  if(head % 100 == 0) {
 				  if(!blink){
@@ -1172,15 +1172,10 @@ int main(void)
 		  if(Trottle_channel > 1800) Trottle_Out = 1800;
 		  else Trottle_Out = Trottle_channel;
 
-		  ESC_1_Pulse = Trottle_Out - Pitch_Out - Roll_Out - Yaw_Out;
-		  ESC_2_Pulse = Trottle_Out - Pitch_Out + Roll_Out + Yaw_Out;
-		  ESC_3_Pulse = Trottle_Out + Pitch_Out + Roll_Out - Yaw_Out;
-		  ESC_4_Pulse = Trottle_Out + Pitch_Out - Roll_Out + Yaw_Out;
-
-		  if(ESC_1_Pulse > 2000) ESC_1_Pulse = 2000;
-		  if(ESC_2_Pulse > 2000) ESC_2_Pulse = 2000;
-		  if(ESC_3_Pulse > 2000) ESC_3_Pulse = 2000;
-		  if(ESC_4_Pulse > 2000) ESC_4_Pulse = 2000;
+		  ESC_1_Pulse = Trottle_Out + Pitch_Out + Roll_Out + Yaw_Out;
+		  ESC_2_Pulse = Trottle_Out + Pitch_Out - Roll_Out - Yaw_Out;
+		  ESC_3_Pulse = Trottle_Out - Pitch_Out - Roll_Out + Yaw_Out;
+		  ESC_4_Pulse = Trottle_Out - Pitch_Out + Roll_Out - Yaw_Out;
 
 		  Com_Voltage = Com_Voltage * Voltage_comp_Alpha + Read_voltage() * (1 - Voltage_comp_Alpha);
 		  float correction_factor = voltage_max/Com_Voltage;
@@ -1196,6 +1191,11 @@ int main(void)
 		  ESC_2_Pulse *= correction_factor;
 		  ESC_3_Pulse *= correction_factor;
 		  ESC_4_Pulse *= correction_factor;
+
+		  if(ESC_1_Pulse > 2000) ESC_1_Pulse = 2000;
+		  if(ESC_2_Pulse > 2000) ESC_2_Pulse = 2000;
+		  if(ESC_3_Pulse > 2000) ESC_3_Pulse = 2000;
+		  if(ESC_4_Pulse > 2000) ESC_4_Pulse = 2000;
 
 		  if(ESC_1_Pulse < 1100) ESC_1_Pulse = 1100;
 		  if(ESC_2_Pulse < 1100) ESC_2_Pulse = 1100;
