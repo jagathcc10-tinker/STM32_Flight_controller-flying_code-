@@ -953,8 +953,8 @@ int main(void)
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
-		  float data[14] = {Gyro_Pitch_rate, Pitch_angle, Pitch_channel, Pitch_Rate_PID.mesurment_prev, Pitch_Rate_PID.integrator, Pitch_Rate_PID.d_filtered,
-				  Pitch_Out, Pitch_Offset, 0, 0, 0, 0, 0, 0};
+		  float data[14] = {Pitch_Offset, Roll_Offset,
+				  Yaw_Offset, Pitch_channel, Roll_channel, Yaw_channel, Trottle_channel, ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -1088,7 +1088,7 @@ int main(void)
 
 	  Roll_Offset = 0;
 	  if(Roll_channel > (1500 + DEAD_BAND))Roll_Offset = (Roll_channel - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
-	  else if(Roll_channel < (1500 - DEAD_BAND))Roll_Offset = (Roll_channel - (1500 - DEAD_BAND)*STICK_SENSITIVITY);
+	  else if(Roll_channel < (1500 - DEAD_BAND))Roll_Offset = (Roll_channel - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
 
 	  if(Trottle_channel < 1050) Yaw_Offset = 0;
 	  else{
