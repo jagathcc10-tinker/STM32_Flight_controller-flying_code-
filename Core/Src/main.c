@@ -53,6 +53,10 @@ typedef struct{
 	float out_limit;
 }pid_t;
 
+typedef struct{
+	float b0, b1, b2, a1, a2;
+	float z1, z2;
+}biquad_t;
 
 /* USER CODE END PTD */
 
@@ -62,7 +66,7 @@ typedef struct{
 /*--------------------
   TUNABLE DEFINITIONS
   --------------------*/
-#define Loop_speed                  400     //Variable loop rate (250hz / loops per second)
+#define Loop_speed                  400.0f  //Variable loop rate (250hz / loops per second)
 #define ICM20948_GYRO_500ds 		0x03	//gyro configuration register value to be set for 500ds max range and 65.5 per degree per second
 #define ICM20948_ACC_8g 			0x05	//accelerometer configuration register value to be set for 8g max range and 4096 per g
 #define MAX_STARTUP_TILT			10      //degrees tilt acceptable while starting up
@@ -234,8 +238,79 @@ pid_t Yaw_Angle_PID = {
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
-// Alpha and filter
+//notch filter
+//Gyro biquad holders
+biquad_t Gyro_notch_pitch;
+biquad_t Gyro_notch_roll;
+biquad_t Gyro_notch_yaw;
 
+//notch pitch parameters
+const float Gyro_pitch_notch_peak = 85.0f;
+const float Gyro_pitch_notch_Q = 2.0f;
+
+//notch roll parameters
+const float Gyro_roll_notch_peak = 85.0f;
+const float Gyro_roll_notch_Q = 2.0f;
+
+//notch yaw parameters
+const float Gyro_yaw_notch_peak = 85.0f;
+const float Gyro_yaw_notch_Q = 2.0f;
+
+//lowpass filter
+//Gyro biquad holders
+biquad_t Gyro_lowpass_pitch;
+biquad_t Gyro_lowpass_roll;
+biquad_t Gyro_lowpass_yaw;
+
+//lowpass pitch parameters
+const float Gyro_pitch_lowpass_cutoff = 90.0f;
+const float Gyro_pitch_lowpass_Q = 0.7071f;
+
+//lowpass pitch parameters
+const float Gyro_roll_lowpass_cutoff = 90.0f;
+const float Gyro_roll_lowpass_Q = 0.7071f;
+
+//lowpass yaw parameters
+const float Gyro_yaw_lowpass_cutoff = 90.0f;
+const float Gyro_yaw_lowpass_Q = 0.7071f;
+
+//notch filter
+//Acc biquad holders
+biquad_t Acc_notch_pitch;
+biquad_t Acc_notch_roll;
+biquad_t Acc_notch_yaw;
+
+//notch pitch parameters
+const float Acc_pitch_notch_peak = 85.0f;
+const float Acc_pitch_notch_Q = 2.0f;
+
+//notch roll parameters
+const float Acc_roll_notch_peak = 85.0f;
+const float Acc_roll_notch_Q = 2.0f;
+
+//notch yaw parameters
+const float Acc_yaw_notch_peak = 85.0f;
+const float Acc_yaw_notch_Q = 2.0f;
+
+//lowpass filter
+//Acc biquad holders
+biquad_t Acc_lowpass_pitch;
+biquad_t Acc_lowpass_roll;
+biquad_t Acc_lowpass_yaw;
+
+//lowpass pitch parameters
+const float Acc_pitch_lowpass_cutoff = 90.0f;
+const float Acc_pitch_lowpass_Q = 0.7071f;
+
+//lowpass pitch parameters
+const float Acc_roll_lowpass_cutoff = 90.0f;
+const float Acc_roll_lowpass_Q = 0.7071f;
+
+//lowpass yaw parameters
+const float Acc_yaw_lowpass_cutoff = 90.0f;
+const float Acc_yaw_lowpass_Q = 0.7071f;
+
+// Alpha and filter
 const float D_gain_Alpha_roll = 0.7f, D_gain_Alpha_pitch = 0.7f;
 const float Gyro_comp_Alpha = 0.7f;
 const float Voltage_comp_Alpha = 0.8f;
@@ -367,7 +442,11 @@ void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
 static inline float Read_voltage(void);
 float update_pid(pid_t *p, float setpoint, float measurment);
+static inline float update_biquad(biquad_t *f, float in);
+static inline void reset_biquad(biquad_t *f);
 static inline void Set_LED_Colour(uint8_t colour);
+void biquad_set_notch(biquad_t *f, float fs, float f0, float Q);
+void biquad_set_lowpass(biquad_t *f, float fs, float fc, float Q);
 void Check_IMU_Output(void);
 void Check_Receiver_Output(void);
 void Rotate_IMU_Frame(float* rx, float* ry, float* rz);
@@ -455,6 +534,18 @@ float update_pid(pid_t *p, float setpoint, float measurment){
 	return out;
 }
 
+static inline float update_biquad(biquad_t *f, float in){
+	float out = f->b0 * in + f->z1;
+	f->z1 = f->b1 * in - f->a1 * out + f->z2;
+	f->z2 = f->b2 * in - f->a2 * out;
+	return out;
+}
+
+static inline void reset_biquad(biquad_t *f){
+	f->z1 = 0.0f;
+	f->z2 = 0.0f;
+}
+
 static inline void Set_LED_Colour(uint8_t colour){
 
 	  uint8_t Red = !(1 & colour);
@@ -464,6 +555,34 @@ static inline void Set_LED_Colour(uint8_t colour){
 	  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, Red);
 	  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, Green);
 	  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, Blue);
+}
+
+void biquad_set_notch(biquad_t *f, float fs, float f0, float Q){
+	float w0 = 2.0f * (float)M_PI * f0 / fs;
+	float cosw0 = cosf(w0);
+	float sinw0 = sinf(w0);
+	float alpha = sinw0 / (2.0f * Q);
+
+	float a0 = 1.0f + alpha;
+	f->b0 = 1.0f / a0;
+	f->b1 = (-2.0f * cosw0) / a0;
+	f->b2 = 1.0f / a0;
+	f->a1 = (-2.0f * cosw0) / a0;
+	f->a2 = (1.0f - alpha) / a0;
+}
+
+void biquad_set_lowpass(biquad_t *f, float fs, float fc, float Q){
+	float w0 = 2.0f * (float)M_PI * fc / fs;
+	float cosw0 = cosf(w0);
+	float sinw0 = sinf(w0);
+	float alpha = sinw0 / (2.0f * Q);
+
+	float a0 = 1.0f + alpha;
+	f->b0 = ((1.0f - cosw0) / 2.0f) / a0;
+	f->b1 = (1.0f - cosw0) / a0;
+	f->b2 = ((1.0f - cosw0) / 2.0f) / a0;
+	f->a1 = (-2.0f * cosw0) / a0;
+	f->a2 = (1.0f - alpha) / a0;
 }
 
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us){
@@ -666,9 +785,13 @@ void Get_IMU_Data(uint8_t CALL){
 
 	Rotate_IMU_Frame(&gx, &gy, &gz);
 
-    Gyro_Roll_rate  = Gyro_Roll_rate  * Gyro_comp_Alpha + gx * (1 - Gyro_comp_Alpha);
-    Gyro_Pitch_rate = Gyro_Pitch_rate * Gyro_comp_Alpha - gy * (1 - Gyro_comp_Alpha);
-    Gyro_Yaw_rate   = Gyro_Yaw_rate   * Gyro_comp_Alpha - gz * (1 - Gyro_comp_Alpha);
+	float gx_notched = update_biquad(&Gyro_notch_roll, gx);
+	float gy_notched = update_biquad(&Gyro_notch_pitch, gy);
+	float gz_notched = update_biquad(&Gyro_notch_yaw, gz);
+
+	Gyro_Roll_rate  = update_biquad(&Gyro_lowpass_roll, gx_notched);
+	Gyro_Pitch_rate = -update_biquad(&Gyro_lowpass_pitch, gy_notched);
+	Gyro_Yaw_rate   = -update_biquad(&Gyro_lowpass_yaw, gz_notched);
 
     gx *= DEG_TO_RAD;
     gy *= DEG_TO_RAD;
@@ -677,6 +800,14 @@ void Get_IMU_Data(uint8_t CALL){
 	ax = (float)ax_raw;
 	ay = (float)ay_raw;
 	az = (float)az_raw;
+
+	ax = update_biquad(&Acc_notch_roll, ax);
+	ay = update_biquad(&Acc_notch_pitch, ay);
+	az = update_biquad(&Acc_notch_yaw, az);
+
+	ax = update_biquad(&Acc_lowpass_roll, ax);
+	ay = update_biquad(&Acc_lowpass_pitch, ay);
+	az = update_biquad(&Acc_lowpass_yaw, az);
 
 	float norm = sqrtf(ax*ax + ay*ay + az*az);
 	if (norm < 1e-6f) return;
@@ -901,6 +1032,20 @@ int main(void)
 	  Set_LED_Colour(OFF);
 	  HAL_Delay(1000);
   }
+
+  HAL_Delay(10);
+  biquad_set_notch(&Gyro_notch_pitch, (float)Loop_speed, Gyro_pitch_notch_peak, Gyro_pitch_notch_Q);
+  biquad_set_notch(&Gyro_notch_roll, (float)Loop_speed, Gyro_roll_notch_peak, Gyro_roll_notch_Q);
+  biquad_set_notch(&Gyro_notch_yaw, (float)Loop_speed, Gyro_yaw_notch_peak, Gyro_yaw_notch_Q);
+  biquad_set_lowpass(&Gyro_lowpass_pitch, (float)Loop_speed, Gyro_pitch_lowpass_cutoff, Gyro_pitch_lowpass_Q);
+  biquad_set_lowpass(&Gyro_lowpass_roll, (float)Loop_speed, Gyro_roll_lowpass_cutoff, Gyro_roll_lowpass_Q);
+  biquad_set_lowpass(&Gyro_lowpass_yaw, (float)Loop_speed, Gyro_yaw_lowpass_cutoff, Gyro_yaw_lowpass_Q);
+  biquad_set_notch(&Acc_notch_pitch, (float)Loop_speed, Acc_pitch_notch_peak, Acc_pitch_notch_Q);
+  biquad_set_notch(&Acc_notch_roll, (float)Loop_speed, Acc_roll_notch_peak, Acc_roll_notch_Q);
+  biquad_set_notch(&Acc_notch_yaw, (float)Loop_speed, Acc_yaw_notch_peak, Acc_yaw_notch_Q);
+  biquad_set_lowpass(&Acc_lowpass_pitch, (float)Loop_speed, Acc_pitch_lowpass_cutoff, Acc_pitch_lowpass_Q);
+  biquad_set_lowpass(&Acc_lowpass_roll, (float)Loop_speed, Acc_roll_lowpass_cutoff, Acc_roll_lowpass_Q);
+  biquad_set_lowpass(&Acc_lowpass_yaw, (float)Loop_speed, Acc_yaw_lowpass_cutoff, Acc_yaw_lowpass_Q);
   HAL_Delay(10);
   Find_ICM20948();
   HAL_Delay(10);
@@ -917,6 +1062,8 @@ int main(void)
   Check_Receiver_Output();
   HAL_Delay(10);
   Com_Voltage = Read_voltage();
+  HAL_Delay(10);
+
 
   /* USER CODE END 2 */
 
@@ -953,8 +1100,8 @@ int main(void)
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
-		  float data[14] = {Pitch_Offset, Roll_Offset,
-				  Yaw_Offset, Pitch_channel, Roll_channel, Yaw_channel, Trottle_channel, ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
+		  float data[14] = {Gyro_Pitch_rate, Gyro_Roll_rate,
+				  Gyro_Yaw_rate, Pitch_angle, Roll_angle, Yaw_angle, Trottle_channel, ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
