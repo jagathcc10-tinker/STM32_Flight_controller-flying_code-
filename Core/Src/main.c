@@ -404,12 +404,8 @@ float q[4] = {1.0f, 0.0f, 0.0f, 0.0f}; //initialize level quaternions
 float Pitch_Out = 0, Roll_Out = 0, Yaw_Out = 0;
 
 float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
-float Roll_P_Out = 0,  Roll_I_Out = 0,  Roll_D_Out = 0;
-float Yaw_P_Out = 0,   Yaw_I_Out = 0,   Yaw_D_Out = 0;
 
 float Pitch_Offset = 0,          Roll_Offset = 0,          Yaw_Offset = 0;
-float Pitch_Rate_Prv_Offset = 0, Roll_Rate_Prv_Offset = 0, Yaw_Rate_Prv_Offset = 0;
-float PID_Pitch_error = 0,       PID_Roll_error = 0,       PID_Yaw_error = 0;
 
 float AL_Pitch = 0, AL_Roll = 0;
 
@@ -1172,20 +1168,25 @@ int main(void)
 
 		  Set_LED_Colour(GREEN);
 
-		  PID_Pitch_error = 0;
-		  PID_Roll_error = 0;
-		  PID_Yaw_error = 0;
+		  Pitch_Rate_PID.mesurment_prev = 0;
+		  Roll_Rate_PID.mesurment_prev = 0;
+		  Yaw_Rate_PID.mesurment_prev = 0;
 
-		  Pitch_Rate_Prv_Offset = 0;
-		  Roll_Rate_Prv_Offset = 0;
-		  Yaw_Rate_Prv_Offset = 0;
+		  Pitch_Angle_PID.mesurment_prev = 0;
+		  Roll_Angle_PID.mesurment_prev = 0;
+		  Yaw_Angle_PID.mesurment_prev = 0;
 
-		  Pitch_I_Out = 0;
-		  Roll_I_Out = 0;
-		  Yaw_I_Out = 0;
+		  Pitch_Rate_PID.integrator = 0;
+		  Roll_Rate_PID.integrator = 0;
+		  Yaw_Rate_PID.integrator = 0;
 
-		  Pitch_D_Out = 0;
-		  Roll_D_Out = 0;
+		  Pitch_Angle_PID.integrator = 0;
+		  Roll_Angle_PID.integrator = 0;
+		  Yaw_Angle_PID.integrator = 0;
+
+		  Pitch_Out = 0;
+		  Roll_Out = 0;
+		  Yaw_Out = 0;
 
 		  Roll_angle = Acc_Roll;
 		  Pitch_angle = Acc_Pitch;
