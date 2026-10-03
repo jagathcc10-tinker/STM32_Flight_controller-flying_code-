@@ -1184,6 +1184,14 @@ int main(void)
 		  Roll_Angle_PID.integrator = 0;
 		  Yaw_Angle_PID.integrator = 0;
 
+		  Pitch_Rate_PID.d_filtered = 0;
+		  Roll_Rate_PID.d_filtered = 0;
+		  Yaw_Rate_PID.d_filtered = 0;
+
+		  Pitch_Angle_PID.d_filtered = 0;
+		  Roll_Angle_PID.d_filtered = 0;
+		  Yaw_Angle_PID.d_filtered = 0;
+
 		  Pitch_Out = 0;
 		  Roll_Out = 0;
 		  Yaw_Out = 0;
