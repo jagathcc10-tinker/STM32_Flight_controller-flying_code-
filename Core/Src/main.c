@@ -79,7 +79,7 @@ typedef struct{
 #define YAW_LOW						1400	//Lowest acceptable yaw at startup (used for arming)
 #define YAW_HIGH 					1600	//Highest acceptable trottle at startup (used for disarming)
 #define DEAD_BAND					3		//Deadband to allow for some stick measurment error and ease of flight
-#define STICK_SENSITIVITY			0.3		//us to degree conversion ratio, 1us stick movement * STICK_SENSITITY = deg of movement
+#define STICK_SENSITIVITY			0.333   //us to degree conversion ratio, 1us stick movement * STICK_SENSITITY = deg of movement
 
 /*--------------------
   FIXED DEFINITIONS
@@ -212,7 +212,7 @@ pid_t Pitch_Rate_PID = {
 	.i_limit = 200.0f, .out_limit = 400.0f
 };
 pid_t Pitch_Angle_PID = {
-	.kp = 4.0f, .ki = 0.0f, .kd = 0.0f,
+	.kp = 2.0f, .ki = 0.0f, .kd = 0.0f,
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
@@ -223,7 +223,7 @@ pid_t Roll_Rate_PID = {
 	.i_limit = 200.0f, .out_limit = 400.0f
 };
 pid_t Roll_Angle_PID = {
-	.kp = 4.0f, .ki = 0.0f, .kd = 0.0f,
+	.kp = 2.0f, .ki = 0.0f, .kd = 0.0f,
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
@@ -408,6 +408,8 @@ float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
 float Pitch_Offset = 0,          Roll_Offset = 0,          Yaw_Offset = 0;
 
 float AL_Pitch = 0, AL_Roll = 0;
+
+float spare_var[10];
 
 /* USER CODE END PV */
 
@@ -781,13 +783,19 @@ void Get_IMU_Data(uint8_t CALL){
 
 	Rotate_IMU_Frame(&gx, &gy, &gz);
 
+	spare_var[0] = gz;
+
 	float gx_notched = update_biquad(&Gyro_notch_roll, gx);
 	float gy_notched = update_biquad(&Gyro_notch_pitch, gy);
 	float gz_notched = update_biquad(&Gyro_notch_yaw, gz);
 
+	spare_var[1] = gz_notched;
+
 	Gyro_Roll_rate  = update_biquad(&Gyro_lowpass_roll, gx_notched);
 	Gyro_Pitch_rate = -update_biquad(&Gyro_lowpass_pitch, gy_notched);
 	Gyro_Yaw_rate   = -update_biquad(&Gyro_lowpass_yaw, gz_notched);
+
+	spare_var[2] = Gyro_Yaw_rate;
 
     gx *= DEG_TO_RAD;
     gy *= DEG_TO_RAD;
@@ -796,6 +804,10 @@ void Get_IMU_Data(uint8_t CALL){
 	ax = (float)ax_raw;
 	ay = (float)ay_raw;
 	az = (float)az_raw;
+
+	spare_var[3] = ax;
+	spare_var[4] = ay;
+	spare_var[5] = az;
 
 	ax = update_biquad(&Acc_notch_roll, ax);
 	ay = update_biquad(&Acc_notch_pitch, ay);
@@ -1105,10 +1117,10 @@ int main(void)
 		      }
 	  }
 	  else if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
-		  blackbox[head].Pitch_Gyro_data = (int16_t)(Gyro_Pitch_rate * 100.0f);
-		  blackbox[head].Pitch_Set_point = (int16_t)(Pitch_Offset * 10.0f);
-		  blackbox[head].Pitch_out = (int16_t)(Pitch_Out * 10.0f);
-		  blackbox[head].Pitch_prev = (int16_t)(Pitch_Rate_PID.mesurment_prev * 10.0f);
+		  blackbox[head].Pitch_Gyro_data = (int16_t)(spare_var[0] * 100.0f);
+		  blackbox[head].Pitch_Set_point = (int16_t)(spare_var[1] * 100.0f);
+		  blackbox[head].Pitch_out = (int16_t)(spare_var[2] * 100.0f);
+		  blackbox[head].Pitch_prev = (int16_t)(Trottle_channel);
 		  head++;
 
 		  if (head >= (sizeof(blackbox)/sizeof(blackbox[0]) - 1)){
