@@ -1204,6 +1204,22 @@ int main(void)
 		  Roll_Angle_PID.d_filtered = 0;
 		  Yaw_Angle_PID.d_filtered = 0;
 
+		  reset_biquad(&Gyro_notch_pitch);
+		  reset_biquad(&Gyro_notch_roll);
+		  reset_biquad(&Gyro_notch_yaw);
+
+		  reset_biquad(&Acc_notch_pitch);
+		  reset_biquad(&Acc_notch_roll);
+		  reset_biquad(&Acc_notch_yaw);
+
+		  reset_biquad(&Gyro_lowpass_pitch);
+		  reset_biquad(&Gyro_lowpass_roll);
+		  reset_biquad(&Acc_lowpass_yaw);
+
+		  reset_biquad(&Acc_lowpass_pitch);
+		  reset_biquad(&Acc_lowpass_roll);
+		  reset_biquad(&Gyro_lowpass_yaw);
+
 		  Pitch_Out = 0;
 		  Roll_Out = 0;
 		  Yaw_Out = 0;
