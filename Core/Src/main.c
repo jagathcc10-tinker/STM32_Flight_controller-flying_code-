@@ -176,7 +176,6 @@ TIM_HandleTypeDef htim3;
 
 UART_HandleTypeDef huart1;
 UART_HandleTypeDef huart2;
-
 DMA_HandleTypeDef hdma_usart1_rx;
 DMA_HandleTypeDef hdma_usart2_tx;
 
@@ -397,6 +396,8 @@ float magx_min = -256; //-255 -231 -256 -218 -253
 float magy_min = -256; //-256 -253 -244 -177 -254
 float magz_min = -256; //-252 -143 -256 -166 -255
 
+//Barometer
+
 // IMU calculations
 float q[4] = {1.0f, 0.0f, 0.0f, 0.0f}; //initialize level quaternions
 
@@ -423,11 +424,10 @@ static void MX_USART1_UART_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_TIM2_Init(void);
-
 /* USER CODE BEGIN PFP */
 
-void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data);	//SPI write function single byte
-void SPI_Read(uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data);
+void SPI_Write(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t Data);	//SPI write function single byte
+void SPI_Read(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data);
 void Find_ICM20948(void);	//function to find gyro using who am I
 void ICM20948_Gyro_Acc_Setup(void);	//setup function for ICM20948 to set gyro and acc sensitivity and range
 void ICM20948_Mag_Setup(void);
@@ -461,26 +461,26 @@ void Rotate_IMU_Frame(float* rx, float* ry, float* rz);
 //    return len;
 //}
 
-void SPI_Write(uint8_t Bank, uint8_t Reg, uint8_t Data){
+void SPI_Write(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t Data){
 
 	if(Bank != Current_Bank){
 
 		uint8_t Bank_reg = ICM20948_USER_BANK;
 		Current_Bank = Bank;
 
-		GPIOA->BSRR = GPIO_PIN_4 << GPIO_RESET_BIT_SHIFT;
+		GPIOA->BSRR = Module << GPIO_RESET_BIT_SHIFT;
 		HAL_SPI_Transmit(&hspi1, &Bank_reg, 1, HAL_MAX_DELAY);
 		HAL_SPI_Transmit(&hspi1, &Current_Bank, 1, HAL_MAX_DELAY);
-		GPIOA->BSRR = GPIO_PIN_4;
+		GPIOA->BSRR = Module;
 	}
 
-	GPIOA->BSRR = GPIO_PIN_4 << GPIO_RESET_BIT_SHIFT;
+	GPIOA->BSRR = Module << GPIO_RESET_BIT_SHIFT;
 	HAL_SPI_Transmit(&hspi1, &Reg, 1, HAL_MAX_DELAY);
 	HAL_SPI_Transmit(&hspi1, &Data, 1, HAL_MAX_DELAY);
-	GPIOA->BSRR = GPIO_PIN_4;
+	GPIOA->BSRR = Module;
 }
 
-void SPI_Read(uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data){
+void SPI_Read(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data){
 
 	Reg = (Reg|ICM20948_READ_BIT);
 
@@ -489,16 +489,16 @@ void SPI_Read(uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data){
 		uint8_t Bank_reg = ICM20948_USER_BANK;
 		Current_Bank = Bank;
 
-		GPIOA->BSRR = GPIO_PIN_4 << GPIO_RESET_BIT_SHIFT;
+		GPIOA->BSRR = Module << GPIO_RESET_BIT_SHIFT;
 		HAL_SPI_Transmit(&hspi1, &Bank_reg, 1, HAL_MAX_DELAY);
 		HAL_SPI_Transmit(&hspi1, &Current_Bank, 1, HAL_MAX_DELAY);
-		GPIOA->BSRR = GPIO_PIN_4;
+		GPIOA->BSRR = Module;
 	}
 
-	GPIOA->BSRR = GPIO_PIN_4 << GPIO_RESET_BIT_SHIFT;
+	GPIOA->BSRR = Module << GPIO_RESET_BIT_SHIFT;
 	HAL_SPI_Transmit(&hspi1, &Reg, 1, HAL_MAX_DELAY);
 	HAL_SPI_Receive(&hspi1, Data, size, HAL_MAX_DELAY);
-	GPIOA->BSRR = GPIO_PIN_4;
+	GPIOA->BSRR = Module;
 }
 
 static inline float Read_voltage(void){
@@ -550,9 +550,9 @@ static inline void Set_LED_Colour(uint8_t colour){
 	  uint8_t Green = !(2 & colour);
 	  uint8_t Blue = !(4 & colour);
 
-	  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_8, Red);
-	  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_7, Green);
-	  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_6, Blue);
+	  HAL_GPIO_WritePin(GPIOB, RED_Pin, Red);
+	  HAL_GPIO_WritePin(GPIOB, GREEN_Pin, Green);
+	  HAL_GPIO_WritePin(GPIOB, BLUE_Pin, Blue);
 }
 
 void biquad_set_notch(biquad_t *f, float fs, float f0, float Q){
@@ -612,7 +612,7 @@ void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us){
 void Find_ICM20948(void){
 
 	uint8_t rx_value = 0;
-	SPI_Read(ICM20948_BANK_0, ICM20948_WHO_AM_I, 1, &rx_value);
+	SPI_Read(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_WHO_AM_I, 1, &rx_value);
 
 	if(rx_value != ICM20948_I2C_ADDRESS){
 
@@ -632,20 +632,20 @@ void Find_ICM20948(void){
 
 void ICM20948_Gyro_Acc_Setup(void){
 
-	SPI_Write(ICM20948_BANK_0, ICM20948_PWR_MGMT_1, ICM20948_RESET_DEVICE);
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_PWR_MGMT_1, ICM20948_RESET_DEVICE);
 	HAL_Delay(10);
-	SPI_Write(ICM20948_BANK_0, ICM20948_PWR_MGMT_1, (ICM20948_WAKE|ICM20948_SET_PLL_CLOCK));
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_PWR_MGMT_1, (ICM20948_WAKE|ICM20948_SET_PLL_CLOCK));
 	HAL_Delay(50);
-	SPI_Write(ICM20948_BANK_0, ICM20948_USER_CONTROL, (ICM20948_I2C_SLAVE_DISABLE|ICM20948_I2C_MASTER_ENABLE));
-	SPI_Write(ICM20948_BANK_2, ICM20948_GYRO_CONFIG, ICM20948_GYRO_500ds);
-	SPI_Write(ICM20948_BANK_2, ICM20948_ACC_CONFIG, ICM20948_ACC_8g);
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_USER_CONTROL, (ICM20948_I2C_SLAVE_DISABLE|ICM20948_I2C_MASTER_ENABLE));
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_2, ICM20948_GYRO_CONFIG, ICM20948_GYRO_500ds);
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_2, ICM20948_ACC_CONFIG, ICM20948_ACC_8g);
 
 	HAL_Delay(50);
 }
 
 void ICM20948_Mag_Setup(void){
 	//setup I2C at 400Khz
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_MST_CTRL, ICM20948_I2C_400Khz);
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_MST_CTRL, ICM20948_I2C_400Khz);
 	HAL_Delay(10);
 	ICM20948_Mag_Read(ICM20948_MAG_WHO_I_AM_REG, 1);
 	HAL_Delay(10);
@@ -658,22 +658,22 @@ void ICM20948_Mag_Setup(void){
 
 void ICM20948_Mag_Write(uint8_t Address, uint8_t Data){
 
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, ICM20948_MAG_ADDRESS);
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , Address);
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_DATA_OUT , Data);
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, ICM20948_MAG_ADDRESS);
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , Address);
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_DATA_OUT , Data);
 }
 
 void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes){
 
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|ICM20948_READ_BIT));
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , Address);
-	SPI_Write(ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, (ICM20948_I2C_READ_ENABLE | Bytes));
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|ICM20948_READ_BIT));
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , Address);
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, (ICM20948_I2C_READ_ENABLE | Bytes));
 }
 
 void ICM20948_Mag_Check_Who(void){
 
 	uint8_t rx_byte = 0;
-	SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, 1, &rx_byte);
+	SPI_Read(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, 1, &rx_byte);
 
 	if(rx_byte != ICM20948_MAG_WHO_I_AM_ID){
 
@@ -694,7 +694,7 @@ void ICM20948_Read_Mag_Data(void){
 	uint8_t Mag_data[MAG_DATA_READ_LENGTH];
 	//uint8_t Data_ready = 0;
 
-	SPI_Read(ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, sizeof(Mag_data), Mag_data);
+	SPI_Read(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, sizeof(Mag_data), Mag_data);
 
 	if(Mag_data[0] & 0x01){
 
@@ -720,7 +720,7 @@ void Gyro_calibration(void){
 
 	for(int i = 0; i < GYRO_CALIB_COUNT; i++){
 
-		 SPI_Read(ICM20948_BANK_0, ICM20948_GYRO_DATA, sizeof(Data_Array), Data_Array);
+		 SPI_Read(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_GYRO_DATA, sizeof(Data_Array), Data_Array);
 
 		 GyroX_Raw = Data_Array[0] << LOAD_HIGH_BYTE_BIT_SHIFT  | Data_Array[1];
 		 GyroY_Raw = Data_Array[2] << LOAD_HIGH_BYTE_BIT_SHIFT  | Data_Array[3];
@@ -763,7 +763,7 @@ void Get_IMU_Data(uint8_t CALL){
 
 	uint8_t Data_Array[12];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
 
-	SPI_Read(ICM20948_BANK_0, ICM20948_ACC_DATA, sizeof(Data_Array), Data_Array);
+	SPI_Read(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_ACC_DATA, sizeof(Data_Array), Data_Array);
 
 	ax_raw = Data_Array[0] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[1];
 	ay_raw = Data_Array[2] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[3];
@@ -1608,11 +1608,11 @@ static void MX_TIM3_Init(void)
   htim3.Instance = TIM3;
   htim3.Init.Prescaler = 99;
   htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim3.Init.Period = TIM3_preset;
+  htim3.Init.Period = 3999;
   htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
   if (HAL_TIM_Base_Init(&htim3) != HAL_OK)
-	  {
+  {
     Error_Handler();
   }
   sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
@@ -1762,10 +1762,10 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOA, BMP390_CS_Pin|ICM20948_CS_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, BLUE_Pin|GREEN_Pin|RED_Pin, GPIO_PIN_SET);
@@ -1777,8 +1777,8 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : PA4 */
-  GPIO_InitStruct.Pin = GPIO_PIN_4;
+  /*Configure GPIO pins : BMP390_CS_Pin ICM20948_CS_Pin */
+  GPIO_InitStruct.Pin = BMP390_CS_Pin|ICM20948_CS_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
