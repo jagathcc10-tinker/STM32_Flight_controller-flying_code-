@@ -79,7 +79,7 @@ typedef struct{
 #define YAW_LOW						1400	//Lowest acceptable yaw at startup (used for arming)
 #define YAW_HIGH 					1600	//Highest acceptable trottle at startup (used for disarming)
 #define DEAD_BAND					3		//Deadband to allow for some stick measurment error and ease of flight
-#define STICK_SENSITIVITY			0.333   //us to degree conversion ratio, 1us stick movement * STICK_SENSITITY = deg of movement
+#define STICK_SENSITIVITY			0.333f  //us to degree conversion ratio, 1us stick movement * STICK_SENSITITY = deg of movement
 
 /*--------------------
   FIXED DEFINITIONS
