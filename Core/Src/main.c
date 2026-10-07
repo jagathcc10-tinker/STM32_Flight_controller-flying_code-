@@ -58,6 +58,29 @@ typedef struct{
 	float z1, z2;
 }biquad_t;
 
+typedef struct{
+    float par_t1, par_t2, par_t3;
+    float par_p1, par_p2, par_p3, par_p4, par_p5, par_p6, par_p7, par_p8, par_p9, par_p10, par_p11;
+    float t_lin;
+}BMP390_Calib_t;
+
+typedef struct{
+	uint16_t T1;
+	uint16_t T2;
+	int8_t   T3;
+	int16_t  P1;
+	int16_t  P2;
+	int8_t	 P3;
+	int8_t   P4;
+	uint16_t P5;
+	uint16_t P6;
+	int8_t   P7;
+	int8_t   P8;
+	int16_t  P9;
+	int8_t   P10;
+	int8_t   P11;
+}BMP390_NVM_t;
+
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -136,8 +159,30 @@ typedef struct{
 #define ICM20948_BANK_2 			0x20	//user bank register value to access bank 2
 #define ICM20948_BANK_3 			0x30	//user bank register value to access bank 3
 
+//BMP390 Register adresses
+#define BMP390_CHIP_ID_ADDRESS		0x00
+#define BMP390_CHIP_ID				0x60
+#define BMP390_STATUS_REG			0x03
+#define BMP390_PWR_MNG_REG			0x1B
+#define BMP390_OSR					0x1C
+#define BMP390_IIR					0x1F
+#define BMP390_ODR					0x1D
+#define BMP390_TRIM_COEFF_REG_START 0x31
+#define BMP390_TRIM_COEFF_LEN		21
+
+//BMP390 definition of bits to be set
+#define BMP390_PRESS_EN				0x01
+#define BMP390_TEMP_EN				0x02
+#define BMP390_NORMAL_MODE			0x30
+#define BMP390_PRESS_OSR			0x03 //x8 oversampling
+#define BMP390_TEMP_OSR				0x00 //x1 oversampling (no oversampling)
+#define BMP390_IIR_COEFF			0x10
+#define BMP390_ODR_SEL				0x02 //50Hz
+#define BMP390_PRESS_READY			0x20
+#define BMP390_TEMP_READY			0x40
+
 // SPI read bit to be OR with any byte to be read
-#define ICM20948_READ_BIT           0x80	//7th bit needs to be set in register address to read form that register
+#define SPI_READ_BIT         		0x80	//7th bit needs to be set in register address to read form that register
 
 #define IBUS_BUFFER_SIZE 64
 
@@ -387,6 +432,12 @@ float Acc_Pitch = 0, Acc_Roll = 0;	//Pitch and roll data form acc
 float mx = 0 , my = 0, mz = 0;
 
 float alpha_yaw = 0.0f;
+
+//Barometer
+float BMP390_Pressure, BMP390_Temperature;
+BMP390_Calib_t BMP390_Calib;
+BMP390_NVM_t BMP390_NVM;
+
 	//Mag calibration data
 float magx_max = 508; //508 363 360 368 363
 float magy_max = 509; //509 458 451 448 508
@@ -429,10 +480,17 @@ static void MX_TIM2_Init(void);
 void SPI_Write(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t Data);	//SPI write function single byte
 void SPI_Read(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data);
 void Find_ICM20948(void);	//function to find gyro using who am I
+void Find_BMP390(void);
 void ICM20948_Gyro_Acc_Setup(void);	//setup function for ICM20948 to set gyro and acc sensitivity and range
 void ICM20948_Mag_Setup(void);
+void BMP390_Setup(void);
 void ICM20948_Mag_Check_Who(void);
 void ICM20948_Read_Mag_Data(void);
+void BMP390_Read_Data(void);
+void BMP390_Load_Trim_Coef_From_Sensor(BMP390_NVM_t *n);
+void BMP390_Load_Trim_Coef_into_Float(BMP390_NVM_t *n, BMP390_Calib_t *c);
+static float BMP390_Compensate_Temperature(uint32_t uncomp_temp, BMP390_Calib_t *calib_data);
+static float BMP390_Compensate_Pressure(uint32_t uncomp_press, BMP390_Calib_t *calib_data);
 void ICM20948_Mag_Write(uint8_t Address, uint8_t Data);
 void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes);
 void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 reads
@@ -463,7 +521,7 @@ void Rotate_IMU_Frame(float* rx, float* ry, float* rz);
 
 void SPI_Write(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t Data){
 
-	if(Bank != Current_Bank){
+	if(Bank != Current_Bank && Module == ICM20948_CS_Pin){
 
 		uint8_t Bank_reg = ICM20948_USER_BANK;
 		Current_Bank = Bank;
@@ -482,9 +540,9 @@ void SPI_Write(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t Data){
 
 void SPI_Read(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t* Data){
 
-	Reg = (Reg|ICM20948_READ_BIT);
+	Reg = (Reg|SPI_READ_BIT);
 
-	if(Bank != Current_Bank){
+	if(Bank != Current_Bank && Module == ICM20948_CS_Pin){
 
 		uint8_t Bank_reg = ICM20948_USER_BANK;
 		Current_Bank = Bank;
@@ -623,8 +681,28 @@ void Find_ICM20948(void){
 			Set_LED_Colour(OFF);
 			HAL_Delay(500);
 		}
+	}
 
-		HAL_Delay(50);
+	HAL_Delay(10);
+}
+
+void Find_BMP390(void){
+
+	uint8_t rx_value = 0;
+	uint8_t dummy_byte = 0;
+	SPI_Read(BMP390_CS_Pin, 0, BMP390_CHIP_ID_ADDRESS, 1, &dummy_byte);
+	HAL_Delay(10);
+	SPI_Read(BMP390_CS_Pin, 0, BMP390_CHIP_ID_ADDRESS, 1, &rx_value);
+
+	if(rx_value != BMP390_CHIP_ID){
+
+		while(1){
+
+			Set_LED_Colour(RED);
+			HAL_Delay(500);
+			Set_LED_Colour(OFF);
+			HAL_Delay(500);
+		}
 	}
 
 	HAL_Delay(10);
@@ -641,6 +719,18 @@ void ICM20948_Gyro_Acc_Setup(void){
 	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_2, ICM20948_ACC_CONFIG, ICM20948_ACC_8g);
 
 	HAL_Delay(50);
+}
+
+void BMP390_Setup(void){
+
+	SPI_Write(BMP390_CS_Pin, 0, BMP390_OSR, (BMP390_PRESS_OSR|BMP390_TEMP_OSR));
+	HAL_Delay(10);
+	SPI_Write(BMP390_CS_Pin, 0, BMP390_IIR, BMP390_IIR_COEFF);
+	HAL_Delay(10);
+	SPI_Write(BMP390_CS_Pin, 0, BMP390_ODR, BMP390_ODR_SEL);
+	HAL_Delay(10);
+	SPI_Write(BMP390_CS_Pin, 0, BMP390_PWR_MNG_REG, (BMP390_NORMAL_MODE|BMP390_TEMP_EN|BMP390_PRESS_EN));
+	HAL_Delay(10);
 }
 
 void ICM20948_Mag_Setup(void){
@@ -665,9 +755,107 @@ void ICM20948_Mag_Write(uint8_t Address, uint8_t Data){
 
 void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes){
 
-	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|ICM20948_READ_BIT));
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, (ICM20948_MAG_ADDRESS|SPI_READ_BIT));
 	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , Address);
 	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, (ICM20948_I2C_READ_ENABLE | Bytes));
+}
+
+void BMP390_Read_Data(void){
+
+	uint8_t Data_Array[7] = {0};
+	uint32_t Raw_Pressure, Raw_Temperature;
+
+	SPI_Read(BMP390_CS_Pin, 0, BMP390_STATUS_REG, sizeof(Data_Array), Data_Array);
+
+	if((Data_Array[0] & (BMP390_TEMP_READY|BMP390_PRESS_READY)) == 0x60){
+
+		Raw_Pressure = Data_Array[1] << 16 | Data_Array[2] << 8 | Data_Array[3];
+		Raw_Temperature = Data_Array[4] << 16 | Data_Array[5] << 8 | Data_Array[6];
+
+		BMP390_Temperature = BMP390_Compensate_Temperature(Raw_Temperature, &BMP390_Calib);
+		BMP390_Pressure = BMP390_Compensate_Pressure(Raw_Pressure, &BMP390_Calib);
+	}
+}
+
+void BMP390_Load_Trim_Coef_From_Sensor(BMP390_NVM_t *n){
+
+	uint8_t Data_Array[BMP390_TRIM_COEFF_LEN]; //21 bytes
+
+	SPI_Read(BMP390_CS_Pin, 0, BMP390_TRIM_COEFF_REG_START/*0x31*/, sizeof(Data_Array), Data_Array);
+
+	n->T1  = Data_Array[0] << 8 | Data_Array[1];
+	n->T2  = Data_Array[2] << 8 | Data_Array[3];
+	n->T3  = Data_Array[4];
+	n->P1  = Data_Array[5] << 8 | Data_Array[6];
+	n->P2  = Data_Array[7] << 8 | Data_Array[8];
+	n->P3  = Data_Array[9];
+	n->P4  = Data_Array[10];
+	n->P5  = Data_Array[11] << 8 | Data_Array[12];
+	n->P6  = Data_Array[13] << 8 | Data_Array[14];
+	n->P7  = Data_Array[15];
+	n->P8  = Data_Array[16];
+	n->P9  = Data_Array[17] << 8 | Data_Array[18];
+	n->P10 = Data_Array[19];
+	n->P11 = Data_Array[20];
+}
+
+void BMP390_Load_Trim_Coef_into_Float(BMP390_NVM_t *n, BMP390_Calib_t *c){
+
+	c->par_t1 = (float)n->T1 / 0x1p-8f;
+	c->par_t2 = (float)n->T2 / 0x1p30f;
+	c->par_t3 = (float)n->T3 / 0x1p48f;
+	c->par_p1 = ((float)n->P1 - 0x1p14f) / 0x1p20f;
+	c->par_p2 = ((float)n->P2 - 0x1p14f) / 0x1p29f;
+	c->par_p3 = (float)n->P3 / 0x1p32f;
+	c->par_p4 = (float)n->P4 / 0x1p37f;
+	c->par_p5 = (float)n->P5 / 0x1p-3f;
+	c->par_p6 = (float)n->P6 / 0x1p6f;
+	c->par_p7 = (float)n->P7 / 0x1p8f;
+	c->par_p8 = (float)n->P8 / 0x1p15f;
+	c->par_p9 = (float)n->P9 / 0x1p48f;
+	c->par_p10 = (float)n->P10 / 0x1p48f;
+	c->par_p11 = (float)n->P11 / 0x1p65f;
+}
+
+static float BMP390_Compensate_Temperature(uint32_t uncomp_temp, BMP390_Calib_t *calib_data){
+
+	float partial_data1;
+	float partial_data2;
+
+	partial_data1 = (float)(uncomp_temp - calib_data->par_t1);
+	partial_data2 = (float)(partial_data1 * calib_data->par_t2);
+
+	calib_data->t_lin = partial_data2 + (partial_data1 * partial_data1) * calib_data->par_t3;
+
+	return calib_data->t_lin;
+}
+
+static float BMP390_Compensate_Pressure(uint32_t uncomp_press, BMP390_Calib_t *calib_data){
+
+	float comp_press;
+
+	float partial_data1;
+	float partial_data2;
+	float partial_data3;
+	float partial_data4;
+	float partial_out1;
+	float partial_out2;
+
+	partial_data1 = calib_data->par_p6 * calib_data->t_lin;
+	partial_data2 = calib_data->par_p7 * (calib_data->t_lin * calib_data->t_lin);
+	partial_data3 = calib_data->par_p8 * (calib_data->t_lin * calib_data->t_lin * calib_data->t_lin);
+	partial_out1 = calib_data->par_p5 + partial_data1 + partial_data2 + partial_data3;
+	partial_data1 = calib_data->par_p2 * calib_data->t_lin;
+	partial_data2 = calib_data->par_p3 * (calib_data->t_lin * calib_data->t_lin);
+	partial_data3 = calib_data->par_p4 * (calib_data->t_lin * calib_data->t_lin * calib_data->t_lin);
+	partial_out2 = (float)uncomp_press * (calib_data->par_p1 + partial_data1 + partial_data2 + partial_data3);
+	partial_data1 = (float)uncomp_press * (float)uncomp_press;
+	partial_data2 = calib_data->par_p9 + calib_data->par_p10 * calib_data->t_lin;
+	partial_data3 = partial_data1 * partial_data2;
+	partial_data4 = partial_data3 + ((float)uncomp_press * (float)uncomp_press * (float)uncomp_press) * calib_data->par_p11;
+	comp_press = partial_out1 + partial_out2 + partial_data4;
+
+	return comp_press;
 }
 
 void ICM20948_Mag_Check_Who(void){
@@ -1057,9 +1245,17 @@ int main(void)
   HAL_Delay(10);
   Find_ICM20948();
   HAL_Delay(10);
+  Find_BMP390();
+  HAL_Delay(10);
   ICM20948_Gyro_Acc_Setup();
   HAL_Delay(10);
   ICM20948_Mag_Setup();
+  HAL_Delay(10);
+  BMP390_Setup();
+  HAL_Delay(10);
+  BMP390_Load_Trim_Coef_From_Sensor(&BMP390_NVM);
+  HAL_Delay(10);
+  BMP390_Load_Trim_Coef_into_Float(&BMP390_NVM, &BMP390_Calib);
   HAL_Delay(10);
   ICM20948_Mag_Check_Who();
   HAL_Delay(10);
@@ -1108,7 +1304,7 @@ int main(void)
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
-		  float data[14] = {Gyro_Pitch_rate, Gyro_Roll_rate,
+		  float data[14] = {BMP390_Temperature, BMP390_Pressure,
 				  Gyro_Yaw_rate, Pitch_angle, Roll_angle, Yaw_angle, Trottle_channel, ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
@@ -1168,6 +1364,7 @@ int main(void)
 
 	  Get_IMU_Data(NOT_ACC_CALL);
 	  ICM20948_Read_Mag_Data();
+	  BMP390_Read_Data();
 
 	  loop_counter++;
 	  if (loop_counter == 3){
