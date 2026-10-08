@@ -176,7 +176,7 @@ typedef struct{
 #define BMP390_NORMAL_MODE			0x30
 #define BMP390_PRESS_OSR			0x03 //x8 oversampling
 #define BMP390_TEMP_OSR				0x00 //x1 oversampling (no oversampling)
-#define BMP390_IIR_COEFF			0x10
+#define BMP390_IIR_COEFF			0x02
 #define BMP390_ODR_SEL				0x02 //50Hz
 #define BMP390_PRESS_READY			0x20
 #define BMP390_TEMP_READY			0x40
@@ -555,6 +555,10 @@ void SPI_Read(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t size, uint8_t*
 
 	GPIOA->BSRR = Module << GPIO_RESET_BIT_SHIFT;
 	HAL_SPI_Transmit(&hspi1, &Reg, 1, HAL_MAX_DELAY);
+	if(Module == BMP390_CS_Pin){
+	    uint8_t dummy;
+	    HAL_SPI_Receive(&hspi1, &dummy, 1, HAL_MAX_DELAY);
+	}
 	HAL_SPI_Receive(&hspi1, Data, size, HAL_MAX_DELAY);
 	GPIOA->BSRR = Module;
 }
@@ -767,10 +771,10 @@ void BMP390_Read_Data(void){
 
 	SPI_Read(BMP390_CS_Pin, 0, BMP390_STATUS_REG, sizeof(Data_Array), Data_Array);
 
-	if((Data_Array[0] & (BMP390_TEMP_READY|BMP390_PRESS_READY)) == 0x60){
+	if((Data_Array[0] & (BMP390_TEMP_READY|BMP390_PRESS_READY)) == (BMP390_TEMP_READY|BMP390_PRESS_READY)){
 
-		Raw_Pressure = Data_Array[1] << 16 | Data_Array[2] << 8 | Data_Array[3];
-		Raw_Temperature = Data_Array[4] << 16 | Data_Array[5] << 8 | Data_Array[6];
+		Raw_Pressure = Data_Array[3] << 16 | Data_Array[2] << 8 | Data_Array[1];
+		Raw_Temperature = Data_Array[6] << 16 | Data_Array[5] << 8 | Data_Array[4];
 
 		BMP390_Temperature = BMP390_Compensate_Temperature(Raw_Temperature, &BMP390_Calib);
 		BMP390_Pressure = BMP390_Compensate_Pressure(Raw_Pressure, &BMP390_Calib);
@@ -783,18 +787,18 @@ void BMP390_Load_Trim_Coef_From_Sensor(BMP390_NVM_t *n){
 
 	SPI_Read(BMP390_CS_Pin, 0, BMP390_TRIM_COEFF_REG_START/*0x31*/, sizeof(Data_Array), Data_Array);
 
-	n->T1  = Data_Array[0] << 8 | Data_Array[1];
-	n->T2  = Data_Array[2] << 8 | Data_Array[3];
+	n->T1  = Data_Array[1] << 8 | Data_Array[0];
+	n->T2  = Data_Array[3] << 8 | Data_Array[2];
 	n->T3  = Data_Array[4];
-	n->P1  = Data_Array[5] << 8 | Data_Array[6];
-	n->P2  = Data_Array[7] << 8 | Data_Array[8];
+	n->P1  = Data_Array[6] << 8 | Data_Array[5];
+	n->P2  = Data_Array[8] << 8 | Data_Array[7];
 	n->P3  = Data_Array[9];
 	n->P4  = Data_Array[10];
-	n->P5  = Data_Array[11] << 8 | Data_Array[12];
-	n->P6  = Data_Array[13] << 8 | Data_Array[14];
+	n->P5  = Data_Array[12] << 8 | Data_Array[11];
+	n->P6  = Data_Array[14] << 8 | Data_Array[13];
 	n->P7  = Data_Array[15];
 	n->P8  = Data_Array[16];
-	n->P9  = Data_Array[17] << 8 | Data_Array[18];
+	n->P9  = Data_Array[18] << 8 | Data_Array[17];
 	n->P10 = Data_Array[19];
 	n->P11 = Data_Array[20];
 }
@@ -1478,10 +1482,6 @@ int main(void)
 		  else if(Yaw_channel < (1500 - DEAD_BAND))Yaw_Offset = (Yaw_channel - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
 	  }
 
-	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-	  // Pitch block
-	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-
 	  float Pitch_desired, Roll_desired;
 
 	  if(acro_mode){
@@ -1496,55 +1496,6 @@ int main(void)
 	  Pitch_Out = update_pid(&Pitch_Rate_PID, Pitch_desired, Gyro_Pitch_rate);
 	  Roll_Out = update_pid(&Roll_Rate_PID, Roll_desired, Gyro_Roll_rate);
 	  Yaw_Out = update_pid(&Yaw_Rate_PID, Yaw_Offset, Gyro_Yaw_rate);
-
-
-//	  PID_Pitch_error = Gyro_Pitch_rate - Pitch_Offset;
-//	  Pitch_P_Out = Pitch_P_GAIN * PID_Pitch_error;
-//
-//	  Pitch_I_Out += Pitch_I_GAIN * PID_Pitch_error;
-//	  if(Pitch_I_Out > Pitch_I_Max) Pitch_I_Out = Pitch_I_Max;
-//	  else if(Pitch_I_Out < Pitch_I_Max * -1) Pitch_I_Out = Pitch_I_Max * -1;
-//
-//	  Pitch_D_Out = (Pitch_D_Out * D_gain_Alpha_pitch) + (Pitch_D_GAIN * (Gyro_Pitch_rate - Pitch_Rate_Prv_Offset)) * (1.0f - D_gain_Alpha_pitch);
-//	  Pitch_Rate_Prv_Offset = Gyro_Pitch_rate;
-//
-//	  Pitch_Out = Pitch_P_Out + Pitch_I_Out + Pitch_D_Out;
-//	  if(Pitch_Out > Pitch_Max_Out) Pitch_Out = Pitch_Max_Out;
-//	  else if(Pitch_Out < Pitch_Max_Out * -1) Pitch_Out = Pitch_Max_Out * -1;
-//
-//	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-//	  // Roll block
-//	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-//	  PID_Roll_error = Gyro_Roll_rate - Roll_Offset;
-//	  Roll_P_Out = Roll_P_GAIN * PID_Roll_error;
-//
-//	  Roll_I_Out += Roll_I_GAIN * PID_Roll_error;
-//	  if(Roll_I_Out > Roll_I_Max) Roll_I_Out = Roll_I_Max;
-//	  else if(Roll_I_Out < Roll_I_Max * -1) Roll_I_Out = Roll_I_Max * -1;
-//
-//	  Roll_D_Out = (Roll_D_Out * D_gain_Alpha_roll) + (Roll_D_GAIN * (Gyro_Roll_rate - Roll_Rate_Prv_Offset)) * (1.0f - D_gain_Alpha_roll);
-//	  Roll_Rate_Prv_Offset = Gyro_Roll_rate;
-//
-//	  Roll_Out = Roll_P_Out + Roll_I_Out + Roll_D_Out;
-//	  if(Roll_Out > Roll_Max_Out) Roll_Out = Roll_Max_Out;
-//	  else if(Roll_Out < Roll_Max_Out * -1) Roll_Out = Roll_Max_Out * -1;
-//
-//	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-//	  // Yaw block
-//	  //---------------------------------------------------------------------------------------------------------------------------------------------------
-//	  PID_Yaw_error = Gyro_Yaw_rate - Yaw_Offset;
-//	  Yaw_P_Out = Yaw_P_GAIN * PID_Yaw_error;
-//
-//	  Yaw_I_Out += Yaw_I_GAIN * PID_Yaw_error;
-//	  if(Yaw_I_Out > Yaw_I_Max) Yaw_I_Out = Yaw_I_Max;
-//	  else if(Yaw_I_Out < Yaw_I_Max * -1) Yaw_I_Out = Yaw_I_Max * -1;
-//
-//	  Yaw_D_Out = Yaw_D_GAIN * (Gyro_Yaw_rate - Yaw_Rate_Prv_Offset);
-//	  Yaw_Rate_Prv_Offset =Gyro_Yaw_rate;
-//
-//	  Yaw_Out = Yaw_P_Out + Yaw_I_Out + Yaw_D_Out;
-//	  if(Yaw_Out > Yaw_Max_Out) Yaw_Out = Yaw_Max_Out;
-//	  else if(Yaw_Out < Yaw_Max_Out * -1) Yaw_Out = Yaw_Max_Out * -1;
 
 	  if(Start == 2){
 
