@@ -59,10 +59,12 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
-#define BMP390_CS_Pin GPIO_PIN_1
-#define BMP390_CS_GPIO_Port GPIOA
+#define Buzzer_Pin GPIO_PIN_13
+#define Buzzer_GPIO_Port GPIOC
 #define ICM20948_CS_Pin GPIO_PIN_4
 #define ICM20948_CS_GPIO_Port GPIOA
+#define BMP390_CS_Pin GPIO_PIN_8
+#define BMP390_CS_GPIO_Port GPIOA
 #define BLUE_Pin GPIO_PIN_6
 #define BLUE_GPIO_Port GPIOB
 #define GREEN_Pin GPIO_PIN_7
