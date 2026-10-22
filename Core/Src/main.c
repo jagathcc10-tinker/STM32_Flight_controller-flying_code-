@@ -1352,7 +1352,7 @@ int main(void)
 	  //if(1){
 
 		  float data[14] = {BMP390_Pressure, BMP390_Temperature,
-				  spare_var[0], Pitch_angle, Roll_angle, Yaw_angle, Throttle_channel, ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
+				  Throttle_channel, Roll_angle, Yaw_angle, spare_var[0], ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -1510,6 +1510,10 @@ int main(void)
 	  if(long_switch_left_channel <= 1500){
 		  BMP390_Hold.Hold = false;
 		  altitude_hold = false;
+
+		  Altitude_PID.mesurment_prev = 0;
+		  Altitude_PID.integrator = 0;
+		  Altitude_PID.d_filtered = 0;
 	  }
 	  else{
 		  if(!BMP390_Hold.Hold){
@@ -1518,7 +1522,6 @@ int main(void)
 			  BMP390_Hold.Hold = true;
 		  }
 
-		  BMP390_Hold.Hold_throttle = Throttle_channel;
 		  altitude_hold = true;
 	  }
 
@@ -1551,11 +1554,13 @@ int main(void)
 	  uint16_t Throttle_Out = 0;
 
 	  if(altitude_hold){
-		  Throttle_Out = Throttle_channel + update_pid(&Altitude_PID, BMP390_Hold.Hold_pressure, BMP390_Pressure);
+		  Throttle_Out = Throttle_channel - update_pid(&Altitude_PID, BMP390_Hold.Hold_pressure, BMP390_Pressure);
 	  }
 	  else{
 		  Throttle_Out = Throttle_channel;
 	  }
+
+	  spare_var[0] = Throttle_Out;
 
 	  Pitch_Out = update_pid(&Pitch_Rate_PID, Pitch_desired, Gyro_Pitch_rate);
 	  Roll_Out = update_pid(&Roll_Rate_PID, Roll_desired, Gyro_Roll_rate);
