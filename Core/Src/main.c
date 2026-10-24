@@ -103,6 +103,7 @@ typedef struct{
 #define ESC_MIN_PULSE				1000	//Minimum pulse length accepted by the esc
 #define MAG_DATA_READ_LENGTH		9		//Bytes to read from magnetometer
 #define GYRO_CALIB_COUNT			3000	//Number of samples to calibrate gyro (more samples = better calibration but slower startup)
+#define ACC_CALIB_COUNT				1000
 #define THROTTLE_HIGH			 	1050	//Highest acceptable Throttle at startup
 #define THROTTLE_LOW				    950		//Lowest acceptable Throttle at startup
 #define YAW_LOW						1400	//Lowest acceptable yaw at startup (used for arming)
@@ -117,6 +118,13 @@ typedef struct{
 #define LOAD_HIGH_BYTE_BIT_SHIFT    8		//Bits to shift for loading the next byte
 #define ADC_TO_VOLTAGE_CON_FACTOR   0.003153//Conversion factor to convert raw ADC reading to voltage
 #define TIMER_COUNT_TO_DT           1000000	//Conversion factor for raw to timer count to dt in milliseconds
+#define AX							0
+#define AY							1
+#define AZ							2
+#define GX							3
+#define GY							4
+#define GZ							5
+#define TEMP						6
 
 //ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
@@ -440,6 +448,9 @@ int32_t GyroX_Cal = 0,   GyroY_Cal = 0,  GyroZ_Cal = 0;	//variable to store gyro
 
 // Accelerometer
 float Acc_Pitch = 0, Acc_Roll = 0;	//Pitch and roll data form acc
+int32_t Acc_Vertical_Cal = 0;
+float a_up;
+
 
 //Magnetometer
 float mx = 0 , my = 0, mz = 0;
@@ -476,6 +487,7 @@ float Pitch_Offset = 0,          Roll_Offset = 0,          Yaw_Offset = 0;
 float AL_Pitch = 0, AL_Roll = 0;
 
 float spare_var[10];
+float spare_vara[3];
 
 /* USER CODE END PV */
 
@@ -508,8 +520,12 @@ static float BMP390_Compensate_Pressure(uint32_t uncomp_press, BMP390_Calib_t *c
 void ICM20948_Mag_Write(uint8_t Address, uint8_t Data);
 void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes);
 void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 reads
+void Acc_calibration();
+float Get_dt_since_last_call();
+void Receive_IMU_Data(uint8_t size, uint16_t *data);
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
+static float World_Z_Accel(const float q[4], const float a[3]);
 static inline float Read_voltage(void);
 float update_pid(pid_t *p, float setpoint, float measurment);
 static inline float update_biquad(biquad_t *f, float in);
@@ -976,39 +992,97 @@ void Gyro_calibration(void){
 	 Set_LED_Colour(YELLOW);
 }
 
-void Get_IMU_Data(uint8_t CALL){
+void Acc_calibration(){
+
+	float ax =  0, ay = 0, az = 0;
+	float a[3];
+	uint16_t Colour_Counter = 1;
+	uint16_t G[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
+
+	Get_IMU_Data(NOT_ACC_CALL);
+
+	for(int i = 0; i < ACC_CALIB_COUNT; i++){
+
+		Receive_IMU_Data(sizeof(G), G);
+
+		 ax = (float)G[AX];
+		 ay = (float)G[AY];
+		 az = (float)G[AZ];
+
+		 ax = update_biquad(&Acc_notch_roll, ax);
+		 ay = update_biquad(&Acc_notch_pitch, ay);
+		 az = update_biquad(&Acc_notch_yaw, az);
+
+		 ax = update_biquad(&Acc_lowpass_roll, ax);
+		 ay = update_biquad(&Acc_lowpass_pitch, ay);
+		 az = update_biquad(&Acc_lowpass_yaw, az);
+
+		 Rotate_IMU_Frame(&ax, &ay, &az);
+
+		 a[0] = ax;
+		 a[1] = ay;
+		 a[2] = az;
+
+		 Acc_Vertical_Cal += World_Z_Accel(q, a);
+
+		 if(i % 200 == 0){
+
+			 Colour_Counter++;
+			 if(Colour_Counter == 8) Colour_Counter = 1;
+			 Set_LED_Colour(Colour_Counter);
+		 }
+
+		 HAL_Delay(2);
+	 }
+
+	 Acc_Vertical_Cal /= ACC_CALIB_COUNT;
+
+	 Set_LED_Colour(YELLOW);
+}
+
+float Get_dt_since_last_call(){
 
 	Timer2 = TIM2->CNT;
 	loop_timer = Timer2- Timer2_prev;
 	Timer2_prev = Timer2;
-	float dt = (float) loop_timer/TIMER_COUNT_TO_DT;
-	Time_delta = dt;
+	return ((float) loop_timer/TIMER_COUNT_TO_DT);
+}
 
-	int16_t ax_raw = 0, ay_raw = 0, az_raw = 0; //variables to store accelerometer raw data
-	float ax = 0, ay = 0, az = 0; // float used for quaternions
+void Receive_IMU_Data(uint8_t size, uint16_t *data){
 
-	int16_t gx_raw = 0, gy_raw = 0, gz_raw = 0; //variables to store gyroscope raw
-	float gx = 0, gy = 0, gz = 0; //variables to store radian/sec of gyro (used for quaternions)
-
-	uint8_t Data_Array[12];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
+	uint8_t Data_Array[12];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes)
 
 	SPI_Read(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_ACC_DATA, sizeof(Data_Array), Data_Array);
 
-	ax_raw = Data_Array[0] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[1];
-	ay_raw = Data_Array[2] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[3];
-	az_raw = Data_Array[4] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[5];
+	data[AX] = Data_Array[0] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[1];
+	data[AY] = Data_Array[2] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[3];
+	data[AZ] = Data_Array[4] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[5];
 
-	gx_raw = Data_Array[6]  << 8 | Data_Array[7];
-	gy_raw = Data_Array[8]  << 8 | Data_Array[9];
-	gz_raw = Data_Array[10] << 8 | Data_Array[11];
+	data[GX] = Data_Array[6]  << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[7];
+	data[GY] = Data_Array[8]  << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[9];
+	data[GZ] = Data_Array[10] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[11];
 
-	gx_raw -= GyroX_Cal;
-	gy_raw -= GyroY_Cal;
-	gz_raw -= GyroZ_Cal;
+}
 
-	gx = (float)gx_raw * Gyro_unit;
-	gy = (float)gy_raw * Gyro_unit;
-	gz = (float)gz_raw * Gyro_unit;
+void Get_IMU_Data(uint8_t CALL){
+
+	float dt = Get_dt_since_last_call();
+
+	float ax = 0, ay = 0, az = 0; // float used for quaternions
+
+	float gx = 0, gy = 0, gz = 0; //variables to store radian/sec of gyro (used for quaternions)
+
+	uint16_t IMU[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes)
+
+	Receive_IMU_Data(sizeof(IMU), IMU);
+
+	IMU[GX] -= GyroX_Cal;
+	IMU[GY] -= GyroY_Cal;
+	IMU[GZ] -= GyroZ_Cal;
+
+	gx = (float)IMU[GX] * Gyro_unit;
+	gy = (float)IMU[GY] * Gyro_unit;
+	gz = (float)IMU[GZ] * Gyro_unit;
 
 	Rotate_IMU_Frame(&gx, &gy, &gz);
 
@@ -1030,9 +1104,9 @@ void Get_IMU_Data(uint8_t CALL){
     gy *= DEG_TO_RAD;
     gz *= DEG_TO_RAD;
 
-	ax = (float)ax_raw;
-	ay = (float)ay_raw;
-	az = (float)az_raw;
+	ax = (float)IMU[AX];
+	ay = (float)IMU[AY];
+	az = (float)IMU[AZ];
 
 //	spare_var[3] = ax;
 //	spare_var[4] = ay;
@@ -1045,6 +1119,10 @@ void Get_IMU_Data(uint8_t CALL){
 	ax = update_biquad(&Acc_lowpass_roll, ax);
 	ay = update_biquad(&Acc_lowpass_pitch, ay);
 	az = update_biquad(&Acc_lowpass_yaw, az);
+
+	spare_vara[0] = ax;
+	spare_vara[1] = ay;
+	spare_vara[2] = az;
 
 	float norm = sqrtf(ax*ax + ay*ay + az*az);
 	if (norm < 1e-6f) return;
@@ -1156,6 +1234,14 @@ void Rotate_IMU_Frame(float* rx, float* ry, float* rz){
 	*rx = rx2;
 	*ry = ry2;
 	*rz = rz2;
+}
+
+static float World_Z_Accel(const float q[4], const float a[3]){
+
+    float r20 = 2.0f * (q[1]*q[3] - q[0]*q[2]);
+    float r21 = 2.0f * (q[2]*q[3] + q[0]*q[1]);
+    float r22 = 1.0f - 2.0f * (q[1]*q[1] + q[2]*q[2]);
+    return r20*a[0] + r21*a[1] + r22*a[2];
 }
 
 void Check_IMU_Output(void){
@@ -1308,6 +1394,8 @@ int main(void)
   HAL_Delay(10);
   Gyro_calibration();
   HAL_Delay(10);
+  Acc_calibration();
+  HAL_Delay(10);
   Check_IMU_Output();
   HAL_Delay(10);
   Check_Receiver_Output();
@@ -1348,11 +1436,13 @@ int main(void)
 //		  magz_min = Magz;
 //	  }
 
+	  a_up = a_up * 0.9f + (World_Z_Accel(q, spare_vara) - Acc_Vertical_Cal) * 0.1f;
+
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
 		  float data[14] = {BMP390_Pressure, BMP390_Temperature,
-				  Throttle_channel, Roll_angle, Yaw_angle, spare_var[0], ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
+				  Throttle_channel, a_up, Yaw_angle, spare_var[0], ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
