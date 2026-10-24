@@ -1108,8 +1108,8 @@ int main(void)
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
-		  float data[14] = {Gyro_Pitch_rate, Gyro_Roll_rate,
-				  Gyro_Yaw_rate, Pitch_angle, Roll_angle, Yaw_angle, Trottle_channel, ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
+		  float data[14] = {spare_var[3], spare_var[4],
+				  spare_var[5], Trottle_channel, Roll_angle, Yaw_angle, Trottle_channel, ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -1386,10 +1386,20 @@ int main(void)
 		  if(ESC_3_Pulse < 1100) ESC_3_Pulse = 1100;
 		  if(ESC_4_Pulse < 1100) ESC_4_Pulse = 1100;
 
-		  Set_ESC_Pulse(1, ESC_1_Pulse);
-		  Set_ESC_Pulse(2, ESC_2_Pulse);
-		  Set_ESC_Pulse(3, ESC_3_Pulse);
-		  Set_ESC_Pulse(4, ESC_4_Pulse);
+		  uint16_t T_in = 0;
+
+		  if(Trottle_channel > 1500) T_in = 1500;
+		  else T_in = Trottle_channel;
+
+		  //Set_ESC_Pulse(1, T_in);
+		  //Set_ESC_Pulse(2, T_in);
+		  //Set_ESC_Pulse(3, T_in);
+		  Set_ESC_Pulse(4, T_in);
+
+		  Set_ESC_Pulse(1, 1000);
+		  Set_ESC_Pulse(2, 1000);
+		  Set_ESC_Pulse(3, 1000);
+		  //Set_ESC_Pulse(4, 1000);
 
 	  }
 	  else{
