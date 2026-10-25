@@ -300,7 +300,7 @@ pid_t Yaw_Angle_PID = {
 //Altitude
 pid_t Altitude_PID = {
 	.kp = 1.0f, .ki = 0.1f, .kd = 4.0f,
-	.i_limit = 100.0f, .out_limit = 200.0f
+	.i_limit = 200.0f, .out_limit = 300.0f
 };
 
 //notch filter
@@ -522,7 +522,7 @@ void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes);
 void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 reads
 void Acc_calibration();
 float Get_dt_since_last_call();
-void Receive_IMU_Data(uint8_t size, uint16_t *data);
+void Receive_IMU_Data(int16_t *data);
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
 static float World_Z_Accel(const float q[4], const float a[3]);
@@ -997,13 +997,13 @@ void Acc_calibration(){
 	float ax =  0, ay = 0, az = 0;
 	float a[3];
 	uint16_t Colour_Counter = 1;
-	uint16_t G[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
+	int16_t G[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
 
 	Get_IMU_Data(NOT_ACC_CALL);
 
 	for(int i = 0; i < ACC_CALIB_COUNT; i++){
 
-		Receive_IMU_Data(sizeof(G), G);
+		Receive_IMU_Data(G);
 
 		 ax = (float)G[AX];
 		 ay = (float)G[AY];
@@ -1048,7 +1048,7 @@ float Get_dt_since_last_call(){
 	return ((float) loop_timer/TIMER_COUNT_TO_DT);
 }
 
-void Receive_IMU_Data(uint8_t size, uint16_t *data){
+void Receive_IMU_Data(int16_t *data){
 
 	uint8_t Data_Array[12];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes)
 
@@ -1072,13 +1072,17 @@ void Get_IMU_Data(uint8_t CALL){
 
 	float gx = 0, gy = 0, gz = 0; //variables to store radian/sec of gyro (used for quaternions)
 
-	uint16_t IMU[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes)
+	int16_t IMU[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes)
 
-	Receive_IMU_Data(sizeof(IMU), IMU);
+	Receive_IMU_Data(IMU);
 
 	IMU[GX] -= GyroX_Cal;
 	IMU[GY] -= GyroY_Cal;
 	IMU[GZ] -= GyroZ_Cal;
+
+	spare_var[1] = IMU[GX];
+	spare_var[2] = IMU[GY];
+	spare_var[3] = IMU[GZ];
 
 	gx = (float)IMU[GX] * Gyro_unit;
 	gy = (float)IMU[GY] * Gyro_unit;
@@ -1120,9 +1124,9 @@ void Get_IMU_Data(uint8_t CALL){
 	ay = update_biquad(&Acc_lowpass_pitch, ay);
 	az = update_biquad(&Acc_lowpass_yaw, az);
 
-	spare_vara[0] = ax;
-	spare_vara[1] = ay;
-	spare_vara[2] = az;
+//	spare_vara[0] = ax;
+//	spare_vara[1] = ay;
+//	spare_vara[2] = az;
 
 	float norm = sqrtf(ax*ax + ay*ay + az*az);
 	if (norm < 1e-6f) return;
@@ -1442,7 +1446,7 @@ int main(void)
 	  //if(1){
 
 		  float data[14] = {BMP390_Pressure, BMP390_Temperature,
-				  Throttle_channel, a_up, Yaw_angle, spare_var[0], ESC_1_Pulse, ESC_2_Pulse, ESC_3_Pulse, ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
+				  Throttle_channel, a_up, Pitch_angle, spare_var[0], spare_var[1], spare_var[2], spare_var[3], ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
