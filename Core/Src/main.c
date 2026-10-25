@@ -212,7 +212,7 @@ pid_t Pitch_Rate_PID = {
 	.i_limit = 200.0f, .out_limit = 400.0f
 };
 pid_t Pitch_Angle_PID = {
-	.kp = 2.0f, .ki = 0.0f, .kd = 0.0f,
+	.kp = 2.0f, .ki = 0.015f, .kd = 0.0f,
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
@@ -223,7 +223,7 @@ pid_t Roll_Rate_PID = {
 	.i_limit = 200.0f, .out_limit = 400.0f
 };
 pid_t Roll_Angle_PID = {
-	.kp = 2.0f, .ki = 0.0f, .kd = 0.0f,
+	.kp = 2.0f, .ki = 0.015f, .kd = 0.0f,
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
@@ -321,7 +321,7 @@ const float kp_mag = 0.001f;
 const float Gyro_unit = (1.0f/65.5f);
 
 // Accelerometer offset angle in degrees
-const float Acc_roll_offset = -3.80f, Acc_pitch_offset = 0.89f;
+const float Acc_roll_offset = -3.85f, Acc_pitch_offset = 0.95f;
 
 /*--------------------
   GENERAL VARIABLES
