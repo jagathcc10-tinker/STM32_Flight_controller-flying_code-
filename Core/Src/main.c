@@ -87,6 +87,10 @@ typedef struct{
 	bool Hold;
 }BMP390_Hold_t;
 
+typedef struct{
+	float velocity;
+}H_Motion_t;
+
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -105,7 +109,7 @@ typedef struct{
 #define GYRO_CALIB_COUNT			3000	//Number of samples to calibrate gyro (more samples = better calibration but slower startup)
 #define ACC_CALIB_COUNT				1000
 #define THROTTLE_HIGH			 	1050	//Highest acceptable Throttle at startup
-#define THROTTLE_LOW				    950		//Lowest acceptable Throttle at startup
+#define THROTTLE_LOW				950		//Lowest acceptable Throttle at startup
 #define YAW_LOW						1400	//Lowest acceptable yaw at startup (used for arming)
 #define YAW_HIGH 					1600	//Highest acceptable Throttle at startup (used for disarming)
 #define DEAD_BAND					3		//Deadband to allow for some stick measurment error and ease of flight
@@ -117,7 +121,7 @@ typedef struct{
 #define GPIO_RESET_BIT_SHIFT        16		//Bits to shift to reset a set pin
 #define LOAD_HIGH_BYTE_BIT_SHIFT    8		//Bits to shift for loading the next byte
 #define ADC_TO_VOLTAGE_CON_FACTOR   0.003153//Conversion factor to convert raw ADC reading to voltage
-#define TIMER_COUNT_TO_DT           1000000	//Conversion factor for raw to timer count to dt in milliseconds
+#define TIMER_COUNT_TO_DT           0.000001f	//Conversion factor for raw to timer count to dt in milliseconds
 #define AX							0
 #define AY							1
 #define AZ							2
@@ -125,6 +129,7 @@ typedef struct{
 #define GY							4
 #define GZ							5
 #define TEMP						6
+#define GRAVITY                     9.80665f
 
 //ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
@@ -387,6 +392,8 @@ const float Gyro_unit = (1.0f/65.5f);
 
 // Accelerometer offset angle in degrees
 const float Acc_roll_offset = -3.80f, Acc_pitch_offset = 0.89f;
+const float Acc_unit = 4096.0f;
+const float Acc_velocity_ms = (1 / (Acc_unit/GRAVITY));
 
 /*--------------------
   GENERAL VARIABLES
@@ -394,6 +401,7 @@ const float Acc_roll_offset = -3.80f, Acc_pitch_offset = 0.89f;
 uint16_t loop_counter = 0;
 uint8_t  toggle = 0;
 uint8_t  Start = 0;
+float dt = 0;
 float dtt = 0;
 static LogSamples blackbox[10000];
 uint32_t head = 0;
@@ -463,6 +471,8 @@ BMP390_Calib_t BMP390_Calib;
 BMP390_NVM_t BMP390_NVM;
 BMP390_Hold_t BMP390_Hold;
 
+H_Motion_t H_Motion;
+
 	//Mag calibration data
 float magx_max = 508; //508 363 360 368 363
 float magy_max = 509; //509 458 451 448 508
@@ -521,7 +531,7 @@ void ICM20948_Mag_Write(uint8_t Address, uint8_t Data);
 void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes);
 void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 reads
 void Acc_calibration();
-float Get_dt_since_last_call();
+void Get_dt_since_last_call();
 void Receive_IMU_Data(int16_t *data);
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
@@ -1040,12 +1050,12 @@ void Acc_calibration(){
 	 Set_LED_Colour(YELLOW);
 }
 
-float Get_dt_since_last_call(){
+void Get_dt_since_last_call(){
 
 	Timer2 = TIM2->CNT;
 	loop_timer = Timer2- Timer2_prev;
 	Timer2_prev = Timer2;
-	return ((float) loop_timer/TIMER_COUNT_TO_DT);
+	dt = ((float)loop_timer*TIMER_COUNT_TO_DT);
 }
 
 void Receive_IMU_Data(int16_t *data){
@@ -1066,7 +1076,7 @@ void Receive_IMU_Data(int16_t *data){
 
 void Get_IMU_Data(uint8_t CALL){
 
-	float dt = Get_dt_since_last_call();
+	Get_dt_since_last_call();
 
 	float ax = 0, ay = 0, az = 0; // float used for quaternions
 
@@ -1124,9 +1134,9 @@ void Get_IMU_Data(uint8_t CALL){
 	ay = update_biquad(&Acc_lowpass_pitch, ay);
 	az = update_biquad(&Acc_lowpass_yaw, az);
 
-//	spare_vara[0] = ax;
-//	spare_vara[1] = ay;
-//	spare_vara[2] = az;
+	spare_vara[0] = ax;
+	spare_vara[1] = ay;
+	spare_vara[2] = az;
 
 	float norm = sqrtf(ax*ax + ay*ay + az*az);
 	if (norm < 1e-6f) return;
@@ -1255,7 +1265,7 @@ void Check_IMU_Output(void){
 
 		while(Pitch_angle < -(MAX_STARTUP_TILT) || Pitch_angle > MAX_STARTUP_TILT || Pitch_angle == 0 || Roll_angle < -(MAX_STARTUP_TILT) || Roll_angle > MAX_STARTUP_TILT || Roll_angle == 0 || Gyro_Yaw_rate < -1 || Gyro_Yaw_rate > 1 || Gyro_Yaw_rate == 0){
 
-			Get_IMU_Data(NOT_ACC_CALL);\
+			Get_IMU_Data(NOT_ACC_CALL);
 
 			Set_LED_Colour(MAGENTA);
 			HAL_Delay(100);
@@ -1440,13 +1450,11 @@ int main(void)
 //		  magz_min = Magz;
 //	  }
 
-	  a_up = a_up * 0.9f + (World_Z_Accel(q, spare_vara) - Acc_Vertical_Cal) * 0.1f;
-
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
 		  float data[14] = {BMP390_Pressure, BMP390_Temperature,
-				  Throttle_channel, a_up, Pitch_angle, spare_var[0], spare_var[1], spare_var[2], spare_var[3], ESC_4_Pulse, Pitch_Out, Roll_Out, Yaw_Out};
+				  Throttle_channel, a_up, Pitch_angle, spare_var[0], H_Motion.velocity, dt, loop_timer, Timer2, Pitch_Out, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -1455,7 +1463,6 @@ int main(void)
 	  }
 	  else if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
 		  blackbox[head].Pitch_Gyro_data = (int16_t)(spare_var[0] * 100.0f);
-		  blackbox[head].Pitch_Set_point = (int16_t)(spare_var[1] * 100.0f);
 		  blackbox[head].Pitch_out = (int16_t)(spare_var[2] * 100.0f);
 		  blackbox[head].Pitch_prev = (int16_t)(Throttle_channel);
 		  head++;
@@ -1506,6 +1513,11 @@ int main(void)
 	  Get_IMU_Data(NOT_ACC_CALL);
 	  ICM20948_Read_Mag_Data();
 	  BMP390_Read_Data();
+
+	  a_up = a_up * 0.9f + (World_Z_Accel(q, spare_vara) - Acc_Vertical_Cal) * 0.1f;
+	  a_up *= Acc_velocity_ms;
+
+	  H_Motion.velocity += a_up*dt;
 
 	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Throttle_channel < THROTTLE_HIGH){
 		  Start = 2;
