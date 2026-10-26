@@ -271,7 +271,7 @@ pid_t Pitch_Rate_PID = {
 	.i_limit = 200.0f, .out_limit = 400.0f
 };
 pid_t Pitch_Angle_PID = {
-	.kp = 2.0f, .ki = 0.0f, .kd = 0.0f,
+	.kp = 2.0f, .ki = 0.020f, .kd = 0.0f,
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
@@ -282,7 +282,7 @@ pid_t Roll_Rate_PID = {
 	.i_limit = 200.0f, .out_limit = 400.0f
 };
 pid_t Roll_Angle_PID = {
-	.kp = 2.0f, .ki = 0.0f, .kd = 0.0f,
+	.kp = 2.0f, .ki = 0.020f, .kd = 0.0f,
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
@@ -1662,8 +1662,7 @@ int main(void)
 
 	  if(Start == 2){
 
-		  if(Throttle_channel > 1800) Throttle_Out = 1800;
-		  else Throttle_Out = Throttle_channel;
+		  if(Throttle_Out > 1800) Throttle_Out = 1800;
 
 		  ESC_1_Pulse = Throttle_Out + Pitch_Out + Roll_Out + Yaw_Out;
 		  ESC_2_Pulse = Throttle_Out + Pitch_Out - Roll_Out - Yaw_Out;
