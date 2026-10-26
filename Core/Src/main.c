@@ -1514,7 +1514,7 @@ int main(void)
 	  ICM20948_Read_Mag_Data();
 	  BMP390_Read_Data();
 
-	  a_up = a_up * 0.9f + (World_Z_Accel(q, spare_vara) - Acc_Vertical_Cal) * 0.1f;
+	  a_up = World_Z_Accel(q, spare_vara) - Acc_Vertical_Cal;
 	  a_up *= Acc_velocity_ms;
 
 	  H_Motion.velocity += a_up*dt;
