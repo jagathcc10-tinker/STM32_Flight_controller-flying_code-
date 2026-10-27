@@ -472,6 +472,7 @@ BMP390_NVM_t BMP390_NVM;
 BMP390_Hold_t BMP390_Hold;
 
 H_Motion_t H_Motion;
+float avg_acc[3] = {0};
 
 	//Mag calibration data
 float magx_max = 508; //508 363 360 368 363
@@ -535,6 +536,7 @@ void Get_dt_since_last_call();
 void Receive_IMU_Data(int16_t *data);
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
+uint8_t Capture_Position(float avg[3]);
 static float World_Z_Accel(const float q[4], const float a[3]);
 static inline float Read_voltage(void);
 float update_pid(pid_t *p, float setpoint, float measurment);
@@ -1074,6 +1076,21 @@ void Receive_IMU_Data(int16_t *data){
 
 }
 
+// returns 1 on success
+uint8_t Capture_Position(float avg[3]){
+    float sum[3] = {0};
+    int16_t raw_data[6] = {0};
+    for(int i = 0; i < 1000; i++){
+        Receive_IMU_Data(raw_data);// bias-corrected, deg/s
+        //float g2 = raw_data[3]*raw_data[3] + raw_data[4]*raw_data[4] + raw_data[5]*raw_data[5];
+        //if(g2 > 4.0f) return 0;           // moved (above ~2 deg/s), abort and redo
+        sum[0] += raw_data[0]; sum[1] += raw_data[1]; sum[2] += raw_data[2];
+        HAL_Delay(2);
+    }
+    for(int k = 0; k < 3; k++) avg[k] = sum[k] / 1000.0f;
+    return 1;
+}
+
 void Get_IMU_Data(uint8_t CALL){
 
 	Get_dt_since_last_call();
@@ -1450,11 +1467,20 @@ int main(void)
 //		  magz_min = Magz;
 //	  }
 
+
+	  uint8_t read = 0;
+
+	  if(!dtt && long_switch_right_channel > 1100){
+
+		  dtt = 1;
+		  read = Capture_Position(avg_acc);
+	  }
+
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
-		  float data[14] = {BMP390_Pressure, BMP390_Temperature,
-				  Throttle_channel, a_up, Pitch_angle, spare_var[0], H_Motion.velocity, dt, loop_timer, Timer2, Pitch_Out, Roll_Out, Yaw_Out};
+		  float data[14] = {spare_vara[0], spare_vara[1],
+				  spare_vara[2], a_up, H_Motion.velocity, avg_acc[0], avg_acc[1], avg_acc[2], read, dtt, long_switch_right_channel, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
