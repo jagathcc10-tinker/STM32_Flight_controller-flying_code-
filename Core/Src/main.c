@@ -129,7 +129,10 @@ typedef struct{
 #define GY							4
 #define GZ							5
 #define TEMP						6
-#define GRAVITY                     9.80665f
+#define X							0
+#define Y							1
+#define Z							2
+#define GRAVITY                     9.78f
 
 //ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
@@ -392,8 +395,9 @@ const float Gyro_unit = (1.0f/65.5f);
 
 // Accelerometer offset angle in degrees
 const float Acc_roll_offset = -3.80f, Acc_pitch_offset = 0.89f;
-const float Acc_unit = 4096.0f;
-const float Acc_velocity_ms = (1 / (Acc_unit/GRAVITY));
+const float Acc_offset[3] = {-38.1355f, -110.7465f, -4.2175f};
+const float Acc_scale[3] = {(4095.3115f/4100.9368f), (4097.5555f/4100.9368f), (4109.9435f/4100.9368f)};
+const float Acc_LSB_to_ms = (GRAVITY/4100.9368f);
 
 /*--------------------
   GENERAL VARIABLES
@@ -403,6 +407,7 @@ uint8_t  toggle = 0;
 uint8_t  Start = 0;
 float dt = 0;
 float dtt = 0;
+uint16_t counter;
 static LogSamples blackbox[10000];
 uint32_t head = 0;
 
@@ -534,6 +539,7 @@ void Gyro_calibration(void);	//function to calibrate the gyroscope with 2000 rea
 void Acc_calibration();
 void Get_dt_since_last_call();
 void Receive_IMU_Data(int16_t *data);
+static inline void Gyro_Calib_And_Convert_To_Deg(int16_t *imu, float *gyro);
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
 uint8_t Capture_Position(float avg[3]);
@@ -663,10 +669,9 @@ static inline void Set_LED_Colour(uint8_t colour){
 
 static inline void Beep_Buzzer(uint8_t state, uint8_t period){
 
-	uint16_t counter;
 	counter++;
 
-	if(period != 0 && counter == (Loop_speed/period)){
+	if(period != 0 && counter >= (Loop_speed/period)){
 
 		counter = 0;
 		HAL_GPIO_TogglePin(Buzzer_GPIO_Port, Buzzer_Pin);
@@ -1021,6 +1026,10 @@ void Acc_calibration(){
 		 ay = (float)G[AY];
 		 az = (float)G[AZ];
 
+		 ax = (ax - Acc_offset[0]) * Acc_scale[0];
+		 ay = (ay - Acc_offset[1]) * Acc_scale[1];
+		 az = (az - Acc_offset[2]) * Acc_scale[2];
+
 		 ax = update_biquad(&Acc_notch_roll, ax);
 		 ay = update_biquad(&Acc_notch_pitch, ay);
 		 az = update_biquad(&Acc_notch_yaw, az);
@@ -1076,6 +1085,21 @@ void Receive_IMU_Data(int16_t *data){
 
 }
 
+static inline void Gyro_Calib_And_Convert_To_Deg(int16_t *imu, float *gyro){
+
+	imu[GX] -= GyroX_Cal;
+	imu[GY] -= GyroY_Cal;
+	imu[GZ] -= GyroZ_Cal;
+
+	spare_var[1] = imu[GX];
+	spare_var[2] = imu[GY];
+	spare_var[3] = imu[GZ];
+
+	gyro[X] = (float)imu[GX] * Gyro_unit;
+	gyro[Y] = (float)imu[GY] * Gyro_unit;
+	gyro[Z] = (float)imu[GZ] * Gyro_unit;
+}
+
 // returns 1 on success
 uint8_t Capture_Position(float avg[3]){
     float sum[3] = {0};
@@ -1097,31 +1121,21 @@ void Get_IMU_Data(uint8_t CALL){
 
 	float ax = 0, ay = 0, az = 0; // float used for quaternions
 
-	float gx = 0, gy = 0, gz = 0; //variables to store radian/sec of gyro (used for quaternions)
+	float Gyro[3] = {0}; //variables to store radian/sec of gyro (used for quaternions)
 
 	int16_t IMU[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes)
 
 	Receive_IMU_Data(IMU);
 
-	IMU[GX] -= GyroX_Cal;
-	IMU[GY] -= GyroY_Cal;
-	IMU[GZ] -= GyroZ_Cal;
+	Gyro_Calib_And_Convert_To_Deg(IMU, Gyro);
 
-	spare_var[1] = IMU[GX];
-	spare_var[2] = IMU[GY];
-	spare_var[3] = IMU[GZ];
-
-	gx = (float)IMU[GX] * Gyro_unit;
-	gy = (float)IMU[GY] * Gyro_unit;
-	gz = (float)IMU[GZ] * Gyro_unit;
-
-	Rotate_IMU_Frame(&gx, &gy, &gz);
+	Rotate_IMU_Frame(&Gyro[X], &Gyro[Y], &Gyro[Z]);
 
 	//spare_var[0] = gz;
 
-	float gx_notched = update_biquad(&Gyro_notch_roll, gx);
-	float gy_notched = update_biquad(&Gyro_notch_pitch, gy);
-	float gz_notched = update_biquad(&Gyro_notch_yaw, gz);
+	float gx_notched = update_biquad(&Gyro_notch_roll, Gyro[X]);
+	float gy_notched = update_biquad(&Gyro_notch_pitch, Gyro[Y]);
+	float gz_notched = update_biquad(&Gyro_notch_yaw, Gyro[Z]);
 
 	//spare_var[1] = gz_notched;
 
@@ -1131,13 +1145,17 @@ void Get_IMU_Data(uint8_t CALL){
 
 	//spare_var[2] = Gyro_Yaw_rate;
 
-    gx *= DEG_TO_RAD;
-    gy *= DEG_TO_RAD;
-    gz *= DEG_TO_RAD;
+    Gyro[X] *= DEG_TO_RAD;
+    Gyro[Y] *= DEG_TO_RAD;
+    Gyro[Z] *= DEG_TO_RAD;
 
 	ax = (float)IMU[AX];
 	ay = (float)IMU[AY];
 	az = (float)IMU[AZ];
+
+	ax = (ax - Acc_offset[0]) * Acc_scale[0];
+	ay = (ay - Acc_offset[1]) * Acc_scale[1];
+	az = (az - Acc_offset[2]) * Acc_scale[2];
 
 //	spare_var[3] = ax;
 //	spare_var[4] = ay;
@@ -1221,11 +1239,11 @@ void Get_IMU_Data(uint8_t CALL){
     if(emz > 10) emz = 10;
     else if(emz < -10) emz = -10;
 
-    gz += kp_mag*emz;
+    Gyro[Z] += kp_mag*emz;
 
-    gx += kp_acc*ex;
-    gy += kp_acc*ey;
-    gz += kp_acc*ez;
+    Gyro[X] += kp_acc*ex;
+    Gyro[Y] += kp_acc*ey;
+    Gyro[Z] += kp_acc*ez;
 
     float half_dt = 0.5f * dt;
 
@@ -1234,10 +1252,10 @@ void Get_IMU_Data(uint8_t CALL){
     float qy = q[2];
     float qz = q[3];
 
-    q[0] += half_dt * (- qx*gx - qy*gy - qz*gz);
-    q[1] += half_dt * (  qw*gx + qy*gz - qz*gy);
-    q[2] += half_dt * (  qw*gy + qz*gx - qx*gz);
-    q[3] += half_dt * (  qw*gz + qx*gy - qy*gx);
+    q[0] += half_dt * (- qx*Gyro[X] - qy*Gyro[Y] - qz*Gyro[Z]);
+    q[1] += half_dt * (  qw*Gyro[X] + qy*Gyro[Z] - qz*Gyro[Y]);
+    q[2] += half_dt * (  qw*Gyro[Y] + qz*Gyro[X] - qx*Gyro[Z]);
+    q[3] += half_dt * (  qw*Gyro[Z] + qx*Gyro[Y] - qy*Gyro[X]);
 
     float norm2 = sqrtf(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
 
@@ -1383,16 +1401,16 @@ int main(void)
   Set_ESC_Pulse(3, 1000);
   Set_ESC_Pulse(4, 1000);
 
-  for(int i = 0 ; i < 30; i++){
+  for(int i = 0; i < 5; i++){
 	  Set_LED_Colour(WHITE);
-	  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, 0);
-	  HAL_Delay(100);
+	  Beep_Buzzer(ON, 0);
+	  HAL_Delay(200);
 	  Set_LED_Colour(OFF);
-	  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, 1);
-	  HAL_Delay(100);
+	  Beep_Buzzer(OFF, 0);
+	  HAL_Delay(200);
   }
-  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_13, 0);
-  HAL_Delay(10);
+
+  HAL_Delay(100);
   biquad_set_notch(&Gyro_notch_pitch, (float)Loop_speed, Gyro_pitch_notch_peak, Gyro_pitch_notch_Q);
   biquad_set_notch(&Gyro_notch_roll, (float)Loop_speed, Gyro_roll_notch_peak, Gyro_roll_notch_Q);
   biquad_set_notch(&Gyro_notch_yaw, (float)Loop_speed, Gyro_yaw_notch_peak, Gyro_yaw_notch_Q);
@@ -1415,7 +1433,6 @@ int main(void)
   ICM20948_Mag_Setup();
   HAL_Delay(10);
   BMP390_Setup();
-
   HAL_Delay(10);
   BMP390_Load_Trim_Coef_From_Sensor(&BMP390_NVM);
   HAL_Delay(10);
@@ -1433,6 +1450,10 @@ int main(void)
   HAL_Delay(10);
   Com_Voltage = Read_voltage();
   HAL_Delay(10);
+  Beep_Buzzer(ON, 0);
+  HAL_Delay(1000);
+  Beep_Buzzer(OFF, 0);
+  HAL_Delay(100);
 
 
   /* USER CODE END 2 */
@@ -1468,19 +1489,19 @@ int main(void)
 //	  }
 
 
-	  uint8_t read = 0;
-
-	  if(!dtt && long_switch_right_channel > 1100){
-
-		  dtt = 1;
-		  read = Capture_Position(avg_acc);
-	  }
+//	  uint8_t read = 0;
+//
+//	  if(!dtt && long_switch_right_channel > 1100){
+//
+//		  dtt = 1;
+//		  read = Capture_Position(avg_acc);
+//	  }
 
 	  if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
 	  //if(1){
 
 		  float data[14] = {spare_vara[0], spare_vara[1],
-				  spare_vara[2], a_up, H_Motion.velocity, avg_acc[0], avg_acc[1], avg_acc[2], read, dtt, long_switch_right_channel, Roll_Out, Yaw_Out};
+				  spare_vara[2], a_up, H_Motion.velocity, avg_acc[0], avg_acc[1], avg_acc[2], dt, dtt, long_switch_right_channel, Roll_Out, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -1541,7 +1562,7 @@ int main(void)
 	  BMP390_Read_Data();
 
 	  a_up = World_Z_Accel(q, spare_vara) - Acc_Vertical_Cal;
-	  a_up *= Acc_velocity_ms;
+	  a_up *= Acc_LSB_to_ms;
 
 	  H_Motion.velocity += a_up*dt;
 
@@ -1601,6 +1622,7 @@ int main(void)
 	  if (Yaw_channel > 1950 && Throttle_channel < 1050){
 		  Start = 0;
 		  Set_LED_Colour(YELLOW);
+		  Beep_Buzzer(OFF, 0);
 	  }
 
 	  if(Tune_roll_P){
@@ -1713,8 +1735,14 @@ int main(void)
 		  if (correction_factor > 1.26f) correction_factor = 1.26f;
 		  else if (correction_factor < 1.0f) correction_factor = 1.0f;
 
-		  if (Com_Voltage > voltage_min && !Data) Set_LED_Colour(GREEN);
-		  else if (Com_Voltage <= voltage_min && !Data) Set_LED_Colour(RED);
+		  if (Com_Voltage > voltage_min && !Data){
+			  Set_LED_Colour(GREEN);
+			  Beep_Buzzer(OFF, 0);
+		  }
+		  else if (Com_Voltage <= voltage_min && !Data){
+			  Set_LED_Colour(RED);
+			  Beep_Buzzer(ON, 10);
+		  }
 
 
 		  ESC_1_Pulse *= correction_factor;
