@@ -396,8 +396,8 @@ const float Gyro_unit = (1.0f/65.5f);
 // Accelerometer offset angle in degrees
 const float Acc_roll_offset = -3.80f, Acc_pitch_offset = 0.89f;
 const float Acc_offset[3] = {-38.1355f, -110.7465f, -4.2175f};
-const float Acc_scale[3] = {(4095.3115f/4100.9368f), (4097.5555f/4100.9368f), (4109.9435f/4100.9368f)};
-const float Acc_LSB_to_ms = (GRAVITY/4100.9368f);
+const float Acc_scale[3] = {(GRAVITY/4095.3115f), (GRAVITY/4097.5555f), (GRAVITY/4109.9435f)};
+const float Acc_LSB_to_ms = (GRAVITY/4100.9368f); //0.00238245687
 
 /*--------------------
   GENERAL VARIABLES
@@ -540,6 +540,9 @@ void Acc_calibration();
 void Get_dt_since_last_call();
 void Receive_IMU_Data(int16_t *data);
 static inline void Gyro_Calib_And_Convert_To_Deg(int16_t *imu, float *gyro);
+static inline void Acc_Calib_And_Convert_To_ms2(int16_t *imu, float *acc);
+static inline void Filter_Gyro(float *gyro);
+static inline void Filter_Acc(float *acc);
 void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 void Get_IMU_Data(uint8_t);
 uint8_t Capture_Position(float avg[3]);
@@ -554,7 +557,7 @@ void biquad_set_notch(biquad_t *f, float fs, float f0, float Q);
 void biquad_set_lowpass(biquad_t *f, float fs, float fc, float Q);
 void Check_IMU_Output(void);
 void Check_Receiver_Output(void);
-void Rotate_IMU_Frame(float* rx, float* ry, float* rz);
+void Rotate_IMU_Frame(float *rx);
 
 /* USER CODE END PFP */
 
@@ -1014,21 +1017,15 @@ void Acc_calibration(){
 	float ax =  0, ay = 0, az = 0;
 	float a[3];
 	uint16_t Colour_Counter = 1;
-	int16_t G[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
+	int16_t I[6];		//array to store all the data from accelerometer (6 bytes) gyroscope (6 bytes) temperature (2 bytes)
 
 	Get_IMU_Data(NOT_ACC_CALL);
 
 	for(int i = 0; i < ACC_CALIB_COUNT; i++){
 
-		Receive_IMU_Data(G);
+		Receive_IMU_Data(I);
 
-		 ax = (float)G[AX];
-		 ay = (float)G[AY];
-		 az = (float)G[AZ];
-
-		 ax = (ax - Acc_offset[0]) * Acc_scale[0];
-		 ay = (ay - Acc_offset[1]) * Acc_scale[1];
-		 az = (az - Acc_offset[2]) * Acc_scale[2];
+		Acc_Calib_And_Convert_To_ms2(I, a);
 
 		 ax = update_biquad(&Acc_notch_roll, ax);
 		 ay = update_biquad(&Acc_notch_pitch, ay);
@@ -1038,11 +1035,11 @@ void Acc_calibration(){
 		 ay = update_biquad(&Acc_lowpass_pitch, ay);
 		 az = update_biquad(&Acc_lowpass_yaw, az);
 
-		 Rotate_IMU_Frame(&ax, &ay, &az);
-
 		 a[0] = ax;
 		 a[1] = ay;
 		 a[2] = az;
+
+		 Rotate_IMU_Frame(a);
 
 		 Acc_Vertical_Cal += World_Z_Accel(q, a);
 
@@ -1095,9 +1092,40 @@ static inline void Gyro_Calib_And_Convert_To_Deg(int16_t *imu, float *gyro){
 	spare_var[2] = imu[GY];
 	spare_var[3] = imu[GZ];
 
-	gyro[X] = (float)imu[GX] * Gyro_unit;
-	gyro[Y] = (float)imu[GY] * Gyro_unit;
-	gyro[Z] = (float)imu[GZ] * Gyro_unit;
+	gyro[X] = ((float)imu[GX] * Gyro_unit) * DEG_TO_RAD;
+	gyro[Y] = ((float)imu[GY] * Gyro_unit) * DEG_TO_RAD;
+	gyro[Z] = ((float)imu[GZ] * Gyro_unit) * DEG_TO_RAD;
+}
+
+static inline void Acc_Calib_And_Convert_To_ms2(int16_t *imu, float *acc){
+
+	acc[X] = (float)imu[AX];
+	acc[Y] = (float)imu[AY];
+	acc[Z] = (float)imu[AZ];
+
+	for(int i = 0; i < 3; i++) acc[i] = (acc[i] - Acc_offset[i]) * Acc_scale[i];
+}
+
+static inline void Filter_Gyro(float *gyro){
+
+	float gx_notched = update_biquad(&Gyro_notch_roll, gyro[X]);
+	float gy_notched = update_biquad(&Gyro_notch_pitch, gyro[Y]);
+	float gz_notched = update_biquad(&Gyro_notch_yaw, gyro[Z]);
+
+	Gyro_Roll_rate  = update_biquad(&Gyro_lowpass_roll, gx_notched);
+	Gyro_Pitch_rate = -update_biquad(&Gyro_lowpass_pitch, gy_notched);
+	Gyro_Yaw_rate   = -update_biquad(&Gyro_lowpass_yaw, gz_notched);
+}
+
+static inline void Filter_Acc(float *acc){
+
+	acc[X] = update_biquad(&Acc_notch_roll, acc[X]);
+	acc[Y] = update_biquad(&Acc_notch_pitch, acc[Y]);
+	acc[Z] = update_biquad(&Acc_notch_yaw, acc[Z]);
+
+	acc[X] = update_biquad(&Acc_lowpass_roll, acc[X]);
+	acc[Y] = update_biquad(&Acc_lowpass_pitch, acc[Y]);
+	acc[Z] = update_biquad(&Acc_lowpass_yaw, acc[Z]);
 }
 
 // returns 1 on success
@@ -1115,11 +1143,13 @@ uint8_t Capture_Position(float avg[3]){
     return 1;
 }
 
+
+
 void Get_IMU_Data(uint8_t CALL){
 
 	Get_dt_since_last_call();
 
-	float ax = 0, ay = 0, az = 0; // float used for quaternions
+	float Acc[3] = {0}; // float used for quaternions
 
 	float Gyro[3] = {0}; //variables to store radian/sec of gyro (used for quaternions)
 
@@ -1129,62 +1159,37 @@ void Get_IMU_Data(uint8_t CALL){
 
 	Gyro_Calib_And_Convert_To_Deg(IMU, Gyro);
 
-	Rotate_IMU_Frame(&Gyro[X], &Gyro[Y], &Gyro[Z]);
+	Rotate_IMU_Frame(Gyro);
 
 	//spare_var[0] = gz;
 
-	float gx_notched = update_biquad(&Gyro_notch_roll, Gyro[X]);
-	float gy_notched = update_biquad(&Gyro_notch_pitch, Gyro[Y]);
-	float gz_notched = update_biquad(&Gyro_notch_yaw, Gyro[Z]);
-
-	//spare_var[1] = gz_notched;
-
-	Gyro_Roll_rate  = update_biquad(&Gyro_lowpass_roll, gx_notched);
-	Gyro_Pitch_rate = -update_biquad(&Gyro_lowpass_pitch, gy_notched);
-	Gyro_Yaw_rate   = -update_biquad(&Gyro_lowpass_yaw, gz_notched);
+	Filter_Gyro(Gyro);
 
 	//spare_var[2] = Gyro_Yaw_rate;
-
-    Gyro[X] *= DEG_TO_RAD;
-    Gyro[Y] *= DEG_TO_RAD;
-    Gyro[Z] *= DEG_TO_RAD;
-
-	ax = (float)IMU[AX];
-	ay = (float)IMU[AY];
-	az = (float)IMU[AZ];
-
-	ax = (ax - Acc_offset[0]) * Acc_scale[0];
-	ay = (ay - Acc_offset[1]) * Acc_scale[1];
-	az = (az - Acc_offset[2]) * Acc_scale[2];
+	Acc_Calib_And_Convert_To_ms2(IMU, Acc);
 
 //	spare_var[3] = ax;
 //	spare_var[4] = ay;
 //	spare_var[5] = az;
 
-	ax = update_biquad(&Acc_notch_roll, ax);
-	ay = update_biquad(&Acc_notch_pitch, ay);
-	az = update_biquad(&Acc_notch_yaw, az);
+	Filter_Acc(Acc);
 
-	ax = update_biquad(&Acc_lowpass_roll, ax);
-	ay = update_biquad(&Acc_lowpass_pitch, ay);
-	az = update_biquad(&Acc_lowpass_yaw, az);
+	spare_vara[0] = Acc[X];
+	spare_vara[1] = Acc[Y];
+	spare_vara[2] = Acc[Z];
 
-	spare_vara[0] = ax;
-	spare_vara[1] = ay;
-	spare_vara[2] = az;
-
-	float norm = sqrtf(ax*ax + ay*ay + az*az);
+	float norm = sqrtf(Acc[X]*Acc[X] + Acc[Y]*Acc[Y] + Acc[Z]*Acc[Z]);
 	if (norm < 1e-6f) return;
 
-	ax /= norm;
-	ay /= norm;
-	az /= norm;
+	Acc[X] /= norm;
+	Acc[Y] /= norm;
+	Acc[Z] /= norm;
 
-	Rotate_IMU_Frame(&ax, &ay, &az);
+	Rotate_IMU_Frame(Acc);
 	//Rotate_IMU_Frame(&mx, &my, &mz);
 
-    Acc_Roll  =  atan2f(ay, az);
-    Acc_Pitch = -asinf(fmaxf(-1.0f, fminf(1.0f, ax)));
+    Acc_Roll  =  atan2f(Acc[Y], Acc[Z]);
+    Acc_Pitch = -asinf(fmaxf(-1.0f, fminf(1.0f, Acc[X])));
 
 	if(CALL == ACC_CALL){
 
@@ -1203,9 +1208,9 @@ void Get_IMU_Data(uint8_t CALL){
     float vy = 2*(q[0]*q[1] + q[2]*q[3]);
     float vz =    q[0]*q[0] - q[1]*q[1] - q[2]*q[2] + q[3]*q[3];
 
-    float ex = ((ay*vz) - (az*vy));
-    float ey = ((az*vx) - (ax*vz));
-    float ez = ((ax*vy) - (ay*vx));
+    float ex = ((Acc[Y]*vz) - (Acc[Z]*vy));
+    float ey = ((Acc[Z]*vx) - (Acc[X]*vz));
+    float ez = ((Acc[X]*vy) - (Acc[Y]*vx));
 
     float hx = 2.0f * mx * (0.5f - q[2]*q[2] - q[3]*q[3])
              + 2.0f * my * (q[1]*q[2] - q[0]*q[3])
@@ -1269,20 +1274,20 @@ void Get_IMU_Data(uint8_t CALL){
     Yaw_angle   = -(atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
 }
 
-void Rotate_IMU_Frame(float* rx, float* ry, float* rz){
+void Rotate_IMU_Frame(float *r){
 
 	float cr = cosf(Acc_roll_offset  * DEG_TO_RAD);
 	float sr = sinf(Acc_roll_offset  * DEG_TO_RAD);
 	float cp = cosf(Acc_pitch_offset * DEG_TO_RAD);
 	float sp = sinf(Acc_pitch_offset * DEG_TO_RAD);
 
-	float rx2 =  cp*(*rx) + sp*(*rz);
-	float ry2 =  sr*sp*(*rx) + cr*(*ry) - sr*cp*(*rz);
-	float rz2 = -cr*sp*(*rx) + sr*(*ry) + cr*cp*(*rz);
+	float rx2 =  cp*r[X] + sp*r[Z];
+	float ry2 =  sr*sp*r[X] + cr*r[Y] - sr*cp*r[Z];
+	float rz2 = -cr*sp*r[X] + sr*r[Y] + cr*cp*r[Z];
 
-	*rx = rx2;
-	*ry = ry2;
-	*rz = rz2;
+	r[X] = rx2;
+	r[Y] = ry2;
+	r[Z] = rz2;
 }
 
 static float World_Z_Accel(const float q[4], const float a[3]){
@@ -1562,7 +1567,6 @@ int main(void)
 	  BMP390_Read_Data();
 
 	  a_up = World_Z_Accel(q, spare_vara) - Acc_Vertical_Cal;
-	  a_up *= Acc_LSB_to_ms;
 
 	  H_Motion.velocity += a_up*dt;
 
