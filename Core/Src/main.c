@@ -225,13 +225,13 @@ typedef struct{
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
 
-#define YELLOW  RED + GREEN
-#define MAGENTA RED + BLUE
-#define CYAN    GREEN + BLUE
-#define WHITE   RED + GREEN + BLUE
+#define YELLOW  (RED + GREEN)
+#define MAGENTA (RED + BLUE)
+#define CYAN    (GREEN + BLUE)
+#define WHITE   (RED + GREEN + BLUE)
 
-#define DEG_TO_RAD (M_PI/180)
-#define RAD_TO_DEG (180/M_PI)
+#define DEG_TO_RAD 0.174532925f
+#define RAD_TO_DEG 57.2957795f
 
 #define TIM3_preset ((1000000 / Loop_speed) - 1)
 
@@ -2036,7 +2036,7 @@ static void MX_TIM3_Init(void)
   htim3.Instance = TIM3;
   htim3.Init.Prescaler = 99;
   htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim3.Init.Period = 3999;
+  htim3.Init.Period = TIM3_preset;
   htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
   if (HAL_TIM_Base_Init(&htim3) != HAL_OK)
