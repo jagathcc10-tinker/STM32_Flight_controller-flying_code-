@@ -51,7 +51,7 @@ typedef struct{
 	float d_filtered;
 	float i_limit;
 	float out_limit;
-}pid_t;
+}pid_ctrl_t;
 
 typedef struct{
 	float b0, b1, b2, a1, a2;
@@ -106,6 +106,7 @@ typedef struct{
 #define MAX_STARTUP_TILT			10      //degrees tilt acceptable while starting up
 #define ESC_MAX_PULSE  				2000	//Maximum pulse length accepted by the esc
 #define ESC_MIN_PULSE				1000	//Minimum pulse length accepted by the esc
+#define ESC_MIN_PULSE_ARMED			1100    //Minimum pulse while armed
 #define MAG_DATA_READ_LENGTH		9		//Bytes to read from magnetometer
 #define CALIB_COUNT					6000.00f
 #define THROTTLE_HIGH			 	1050	//Highest acceptable Throttle at startup
@@ -114,13 +115,15 @@ typedef struct{
 #define YAW_HIGH 					1600	//Highest acceptable Throttle at startup (used for disarming)
 #define DEAD_BAND					3		//Deadband to allow for some stick measurment error and ease of flight
 #define STICK_SENSITIVITY			0.333f  //us to degree conversion ratio, 1us stick movement * STICK_SENSITITY = deg of movement
+#define ANGLE_SENSITIVITY			0.333f
+#define MAX_GYRO_DISTURBANCE		100.0f
 
 /*--------------------
   FIXED DEFINITIONS
   --------------------*/
 #define GPIO_RESET_BIT_SHIFT        16		//Bits to shift to reset a set pin
 #define LOAD_HIGH_BYTE_BIT_SHIFT    8		//Bits to shift for loading the next byte
-#define ADC_TO_VOLTAGE_CON_FACTOR   0.003153//Conversion factor to convert raw ADC reading to voltage
+#define ADC_TO_VOLTAGE_CON_FACTOR   0.003153f//Conversion factor to convert raw ADC reading to voltage
 #define TIMER_COUNT_TO_DT           0.000001f	//Conversion factor for raw to timer count to dt in milliseconds
 #define AX							0
 #define AY							1
@@ -234,6 +237,7 @@ typedef struct{
 #define RAD_TO_DEG 57.2957795f
 
 #define TIM3_preset ((1000000 / Loop_speed) - 1)
+#define TONE_LEN(t) (sizeof(t) / sizeof((t)[0]))
 
 /* USER CODE END PM */
 
@@ -259,9 +263,6 @@ DMA_HandleTypeDef hdma_usart2_tx;
 //PID tuning enable
 bool Tune_roll_P = false, Tune_roll_I = false, Tune_roll_D = false, Tune_pitch_P = false, Tune_pitch_I = false, Tune_pitch_D = false;
 
-//acro mode boolean
-bool acro_mode = true;
-
 //Data collected boolean
 bool Data = false;
 
@@ -276,41 +277,43 @@ const float D_pitch_max = 12.0f, D_pitch_min = 3.0f;
 
 // PID Gains
 // Pitch
-pid_t Pitch_Rate_PID = {
+pid_ctrl_t Pitch_Rate_PID = {
 	.kp = 1.2f, .ki = 0.015f, .kd = 10.0f,
 	.d_alpha = 0.7f,
 	.i_limit = 200.0f, .out_limit = 400.0f
 };
-pid_t Pitch_Angle_PID = {
+pid_ctrl_t Pitch_Angle_PID = {
 	.kp = 2.0f, .ki = 0.020f, .kd = 0.0f,
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
 //Roll
-pid_t Roll_Rate_PID = {
+pid_ctrl_t Roll_Rate_PID = {
 	.kp = 1.2f, .ki = 0.015f, .kd = 10.0f,
 	.d_alpha = 0.7f,
 	.i_limit = 200.0f, .out_limit = 400.0f
 };
-pid_t Roll_Angle_PID = {
+pid_ctrl_t Roll_Angle_PID = {
 	.kp = 2.0f, .ki = 0.020f, .kd = 0.0f,
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
 // Yaw
-pid_t Yaw_Rate_PID = {
+pid_ctrl_t Yaw_Rate_PID = {
 	.kp = 4.0f, .ki = 0.02f, .kd = 10.0f,
 	.d_alpha = 0.7f,
 	.i_limit = 200.0f, .out_limit = 400.0f
 };
-pid_t Yaw_Angle_PID = {
+pid_ctrl_t Yaw_Angle_PID = {
 	.kp = 0.0f, .ki = 0.0f, .kd = 0.0f,
+	.d_alpha = 0.0f,
 	.i_limit = 50.0f, .out_limit = 250.0f
 };
 
 //Altitude
-pid_t Altitude_PID = {
+pid_ctrl_t Altitude_PID = {
 	.kp = 1.0f, .ki = 0.1f, .kd = 4.0f,
+	.d_alpha = 0.0f,
 	.i_limit = 200.0f, .out_limit = 300.0f
 };
 
@@ -413,6 +416,7 @@ uint8_t doonce = 0;
 uint16_t counter;
 static LogSamples blackbox[10000];
 uint32_t head = 0;
+uint32_t last_rx_ms = 0;
 
 /*--------------------
   VOLTAGE VARIABLES
@@ -447,12 +451,6 @@ uint16_t Time_delta = 0;
   --------------------*/
 uint16_t Pitch_channel = 0, Roll_channel = 0, Throttle_channel = 0, Yaw_channel = 0;
 uint16_t short_switch_left_channel = 0, long_switch_left_channel = 0, pot_left_channel = 0, pot_right_channel = 0, long_switch_right_channel = 0, short_switch_right_channel = 0;
-uint16_t Throttle_Out;
-
-/*--------------------
-  ESC VARIABLES
-  --------------------*/
-uint16_t ESC_1_Pulse = 0, ESC_2_Pulse = 0, ESC_3_Pulse = 0, ESC_4_Pulse = 0;
 
 /*--------------------
   IMU VARIABLES
@@ -468,10 +466,9 @@ float a_up;
 //Magnetometer
 float mx = 0 , my = 0, mz = 0;
 
-float alpha_yaw = 0.0f;
+float alpha_yaw = 0.9f;
 
 //Barometer
-float BMP390_Pressure, BMP390_Temperature;
 BMP390_Calib_t BMP390_Calib;
 BMP390_NVM_t BMP390_NVM;
 BMP390_Hold_t BMP390_Hold;
@@ -488,6 +485,10 @@ float magx_min = -256; //-255 -231 -256 -218 -253
 float magy_min = -256; //-256 -253 -244 -177 -254
 float magz_min = -256; //-252 -143 -256 -166 -255
 
+/*--------------------
+  Buzzer sounds
+  --------------------*/
+const uint16_t Startup_tone[10][2] = {{ON, 100}, {OFF, 100}, {ON, 100}, {OFF, 100}, {ON, 500}, {OFF, 200}, {ON, 100}, {OFF, 100}, {ON, 100}, {OFF, 1}};
 //Barometer
 
 // IMU calculations
@@ -495,11 +496,8 @@ float q[4] = {1.0f, 0.0f, 0.0f, 0.0f}; //initialize level quaternions
 
 // PID calculation
 float Pitch_Out = 0, Roll_Out = 0, Yaw_Out = 0;
-
 float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
-
-float Pitch_Offset = 0,          Roll_Offset = 0,          Yaw_Offset = 0;
-
+float Pitch_Offset = 0, Roll_Offset = 0, Yaw_Offset = 0;
 float AL_Pitch = 0, AL_Roll = 0;
 
 float spare_var[10];
@@ -546,7 +544,7 @@ static inline void Filter_Gyro_And_Get_Rate(float *gyro_rate, float *gyro);
 static inline void Filter_Acc(float *acc);
 static inline void Get_Acc_Angle(float *acc_angle, float *acc);
 static inline void Normalize_Acc(float *norm_acc, float *acc);
-static inline void Rotate_Quaternion_to_Drone_Frame();
+static inline void Rotate_Quaternion_to_Drone_Frame(float *acc_angle);
 static inline void Acc_Gyro_Mahony_filter(float *acc, float *gyro);
 static inline void Mag_Gyro_Mahony_filter(float *mag, float *gyro);
 static inline void Set_Quaternions(float *gyro, float time_delta);
@@ -555,11 +553,12 @@ void Set_ESC_Pulse(uint8_t channel, uint16_t pulse_us);
 uint8_t Capture_Position(float avg[3]);
 static float World_Z_Accel(const float q[4], const float a[3]);
 static inline float Read_voltage(void);
-float update_pid(pid_t *p, float setpoint, float measurment);
+float update_pid(pid_ctrl_t *p, float setpoint, float measurment);
 static inline float update_biquad(biquad_t *f, float in);
 static inline void reset_biquad(biquad_t *f);
 static inline void Set_LED_Colour(uint8_t colour);
 static inline void Beep_Buzzer(uint8_t state, uint8_t period);
+static inline void Beep_Tone(const uint16_t tone[][2], uint16_t size);
 void biquad_set_notch(biquad_t *f, float fs, float f0, float Q);
 void biquad_set_lowpass(biquad_t *f, float fs, float fc, float Q);
 void Check_IMU_Output(void);
@@ -630,7 +629,7 @@ static inline float Read_voltage(void){
 	 return voltage;
 }
 
-float update_pid(pid_t *p, float setpoint, float measurment){
+float update_pid(pid_ctrl_t *p, float setpoint, float measurment){
 
 	float error = setpoint - measurment;
 
@@ -691,6 +690,16 @@ static inline void Beep_Buzzer(uint8_t state, uint8_t period){
 		HAL_GPIO_WritePin(Buzzer_GPIO_Port, Buzzer_Pin, state);
 	}
 
+}
+
+static inline void Beep_Tone(const uint16_t tone[][2], uint16_t size){
+
+	  for(int i = 0; i < size; i++){
+		  Beep_Buzzer(tone[i][0], 0);
+		  HAL_Delay(tone[i][1]);
+	  }
+
+	  Beep_Buzzer(OFF, 0);
 }
 
 void biquad_set_notch(biquad_t *f, float fs, float f0, float Q){
@@ -832,6 +841,9 @@ void ICM20948_Mag_Write(uint8_t Address, uint8_t Data){
 	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_ADDR, ICM20948_MAG_ADDRESS);
 	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_REG , Address);
 	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_DATA_OUT , Data);
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, 0x80 | 1);               // enable, 1 byte
+	HAL_Delay(10);                                                                               // let it execute
+	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, 0x00);
 }
 
 void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes){
@@ -945,6 +957,9 @@ static float BMP390_Compensate_Pressure(uint32_t uncomp_press, BMP390_Calib_t *c
 void Find_ICM20948_Mag(void){
 
 	uint8_t rx_byte = 0;
+
+	ICM20948_Mag_Read(ICM20948_MAG_WHO_I_AM_REG, 1);   // programs ADDR, REG, CTRL
+	HAL_Delay(10);
 	SPI_Read(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_EXT_SLV_DATA_0, 1, &rx_byte);
 
 	if(rx_byte != ICM20948_MAG_WHO_I_AM_ID){
@@ -991,80 +1006,108 @@ static inline void Calibrate_Mag_Data(float *mag){
 
 void IMU_calibration(void){
 
+	bool Returner = false;
 
-	uint16_t Colour_Counter = 0;
-	float dt = 0;
-	int16_t IMU[6] = {0};
-	int16_t Mag_raw[3] = {0};
-	float Gyro[3] = {0}, G[3] = {0};
-	float Acc[3] = {0}, Norm_Acc[3] = {0}, A[3] = {0};
-	float Mag[3] = {0};
-	float Rate[3] = {0}, Acc_angle[2] = {0}, Angle[3] = {0};
+	do{
+		Returner = false;
+		uint16_t Colour_Counter = 0;
+		int16_t IMU[6] = {0};
+		int16_t Mag_raw[3] = {0};
+		float G[3] = {0};
+		float Acc[3] = {0}, Norm_Acc[3] = {0}, A[3] = {0};
+		float Mag[3] = {0};
+		float Acc_angle[2] = {0};
+		float Gmax[3] = {-32768, -32768, -32768};
+		float Gmin[3] = { 32767,  32767,  32767};
 
-	 dt = Get_dt_since_last_call();
-
-	 Receive_IMU_Data(IMU);
-	 Read_Mag_Data(Mag_raw);
-
-	 //Gyro_Calib_And_Convert_To_Deg(IMU, Gyro);
-	 Acc_Calib_And_Convert_To_ms2(IMU, Acc);
-	 Calibrate_Mag_Data(Mag);
-
-	 //Filter_Gyro_And_Get_Rate(Rate, Gyro);
-	 Filter_Acc(Acc);
-	 Filter_Mag_Data(Mag_raw, Mag);
-
-	 //Rotate_IMU_Frame(Gyro);
-	 Rotate_IMU_Frame(Acc);
-	 Rotate_IMU_Frame(Mag);
-
-	 for(int i = 0; i < 3; i++) A[i] = Acc[i];
-
-	 Normalize_Acc(Norm_Acc, Acc);
-	 Get_Acc_Angle(Acc_angle, Norm_Acc);
-
-	 //Acc_Gyro_Mahony_filter(Norm_Acc, Gyro);
-	 //Mag_Gyro_Mahony_filter(Mag, Gyro);
-	 //Set_Quaternions(Gyro, dt);
-	 //Get_IMU_Angle(Angle);
-
-	 Rotate_Quaternion_to_Drone_Frame(Acc_angle);
-
-	for(int i = 0; i < CALIB_COUNT; i++){
+		GyroX_Cal = 0;
+		GyroY_Cal = 0;
+		GyroZ_Cal = 0;
+		Acc_Vertical_Cal = 0;
+		 //float dt = Get_dt_since_last_call();
 
 		 Receive_IMU_Data(IMU);
+		 Read_Mag_Data(Mag_raw);
+
+		 //Gyro_Calib_And_Convert_To_Deg(IMU, Gyro);
 		 Acc_Calib_And_Convert_To_ms2(IMU, Acc);
-		 Filter_Acc(Acc);
+		 Filter_Mag_Data(Mag_raw, Mag);
+
 		 Rotate_IMU_Frame(Acc);
+		 Rotate_IMU_Frame(Mag);
+
+		 //Filter_Gyro_And_Get_Rate(Rate, Gyro);
+		 Filter_Acc(Acc);
+		 Calibrate_Mag_Data(Mag);
+
+		 //Rotate_IMU_Frame(Gyro);
+
 		 for(int i = 0; i < 3; i++) A[i] = Acc[i];
 
-		 G[X] = IMU[GX];
-		 G[Y] = IMU[GY];
-		 G[Z] = IMU[GZ];
+		 Normalize_Acc(Norm_Acc, Acc);
+		 Get_Acc_Angle(Acc_angle, Norm_Acc);
 
-		 GyroX_Cal += G[X];
-		 GyroY_Cal += G[Y];
-		 GyroZ_Cal += G[Z];
+		 //Acc_Gyro_Mahony_filter(Norm_Acc, Gyro);
+		 //Mag_Gyro_Mahony_filter(Mag, Gyro);
+		 //Set_Quaternions(Gyro, dt);
+		 //Get_IMU_Angle(Angle);
 
-		 Acc_Vertical_Cal += World_Z_Accel(q, A);
+		 Rotate_Quaternion_to_Drone_Frame(Acc_angle);
 
-		 if(i % 100 == 0){
+		for(int i = 0; i < CALIB_COUNT; i++){
 
-			 Colour_Counter++;
-			 if(Colour_Counter == 8) Colour_Counter = 1;
-			 Set_LED_Colour(Colour_Counter);
+			 Receive_IMU_Data(IMU);
+			 Acc_Calib_And_Convert_To_ms2(IMU, Acc);
+			 Filter_Acc(Acc);
+			 Rotate_IMU_Frame(Acc);
+			 for(int i = 0; i < 3; i++) A[i] = Acc[i];
+
+			 G[X] = IMU[GX];
+			 G[Y] = IMU[GY];
+			 G[Z] = IMU[GZ];
+
+			 for(int i = 0; i < 3; i++){
+				 if(G[i] > Gmax[i]) Gmax[i] = G[i];
+				 if(G[i] < Gmin[i]) Gmin[i] = G[i];
+			 }
+
+			 GyroX_Cal += G[X];
+			 GyroY_Cal += G[Y];
+			 GyroZ_Cal += G[Z];
+
+			 Acc_Vertical_Cal += World_Z_Accel(q, A);
+
+			 if(i % 100 == 0){
+
+				 Colour_Counter++;
+				 if(Colour_Counter == 8) Colour_Counter = 1;
+				 Set_LED_Colour(Colour_Counter);
+			 }
+
+			 HAL_Delay(2);
 		 }
 
-		 HAL_Delay(2);
-	 }
+		 GyroX_Cal /= CALIB_COUNT;
+		 GyroY_Cal /= CALIB_COUNT;
+		 GyroZ_Cal /= CALIB_COUNT;
 
-	 GyroX_Cal /= CALIB_COUNT;
-	 GyroY_Cal /= CALIB_COUNT;
-	 GyroZ_Cal /= CALIB_COUNT;
+		 Acc_Vertical_Cal /= (float)CALIB_COUNT;
 
-	 Acc_Vertical_Cal /= (float)CALIB_COUNT;
+		 for(int i = 0; i < 3; i++){
+			 if(((Gmax[i] - Gmin[i]) * Gyro_unit) > MAX_GYRO_DISTURBANCE){
+				Beep_Buzzer(ON, 0);
+				Set_LED_Colour(RED);
+				HAL_Delay(2000);
+				Beep_Buzzer(OFF, 0);
+				Returner = true;
+			 }
+		 }
 
-	 Set_LED_Colour(YELLOW);
+	}while(Returner);
+
+
+	Set_LED_Colour(YELLOW);
+
 }
 
 float Get_dt_since_last_call(){
@@ -1258,10 +1301,18 @@ uint8_t Capture_Position(float avg[3]){
 
 void Rotate_IMU_Frame(float *r){
 
-	float cr = cosf(Acc_roll_offset  * DEG_TO_RAD);
-	float sr = sinf(Acc_roll_offset  * DEG_TO_RAD);
-	float cp = cosf(Acc_pitch_offset * DEG_TO_RAD);
-	float sp = sinf(Acc_pitch_offset * DEG_TO_RAD);
+	static bool init = false;
+	static float cr, sr, cp, sp;
+
+	if(!init){
+
+		cr = cosf(Acc_roll_offset  * DEG_TO_RAD);
+		sr = sinf(Acc_roll_offset  * DEG_TO_RAD);
+		cp = cosf(Acc_pitch_offset * DEG_TO_RAD);
+		sp = sinf(Acc_pitch_offset * DEG_TO_RAD);
+
+		init = true;
+	}
 
 	float rx2 =  cp*r[X] + sp*r[Z];
 	float ry2 =  sr*sp*r[X] + cr*r[Y] - sr*cp*r[Z];
@@ -1297,20 +1348,20 @@ void Check_IMU_Output(void){
 
 	 Gyro_Calib_And_Convert_To_Deg(IMU, Gyro);
 	 Acc_Calib_And_Convert_To_ms2(IMU, Acc);
-	 Calibrate_Mag_Data(Mag);
-
-	 Filter_Gyro_And_Get_Rate(Rate, Gyro);
-	 Filter_Acc(Acc);
 	 Filter_Mag_Data(Mag_raw, Mag);
 
 	 Rotate_IMU_Frame(Gyro);
 	 Rotate_IMU_Frame(Acc);
 	 Rotate_IMU_Frame(Mag);
 
+	 Filter_Gyro_And_Get_Rate(Rate, Gyro);
+	 Filter_Acc(Acc);
+	 Calibrate_Mag_Data(Mag);
+
 	 Normalize_Acc(Norm_Acc, Acc);
 	 Get_Acc_Angle(Acc_angle, Norm_Acc);
 
-	 //Acc_Gyro_Mahony_filter(Norm_Acc, Gyro);
+	 Acc_Gyro_Mahony_filter(Norm_Acc, Gyro);
 	 //Mag_Gyro_Mahony_filter(Mag, Gyro);
 	 Set_Quaternions(Gyro, dt);
 	 Get_IMU_Angle(Angle);
@@ -1415,14 +1466,9 @@ int main(void)
   Set_ESC_Pulse(3, 1000);
   Set_ESC_Pulse(4, 1000);
 
-  for(int i = 0; i < 5; i++){
-	  Set_LED_Colour(WHITE);
-	  Beep_Buzzer(ON, 0);
-	  HAL_Delay(200);
-	  Set_LED_Colour(OFF);
-	  Beep_Buzzer(OFF, 0);
-	  HAL_Delay(200);
-  }
+  Set_LED_Colour(WHITE);
+  HAL_Delay(500);
+  Beep_Tone(Startup_tone, TONE_LEN(Startup_tone));
 
   HAL_Delay(100);
   biquad_set_notch(&Gyro_notch_pitch, (float)Loop_speed, Gyro_pitch_notch_peak, Gyro_pitch_notch_Q);
@@ -1456,9 +1502,11 @@ int main(void)
   HAL_Delay(10);
   IMU_calibration();
   HAL_Delay(10);
-  //Check_IMU_Output();
+  Check_IMU_Output();
   HAL_Delay(10);
-  //Check_Receiver_Output();
+  Check_Receiver_Output();
+  HAL_Delay(10);
+  Read_voltage();
   HAL_Delay(10);
   Com_Voltage = Read_voltage();
   HAL_Delay(10);
@@ -1466,6 +1514,8 @@ int main(void)
   HAL_Delay(1000);
   Beep_Buzzer(OFF, 0);
   HAL_Delay(100);
+  Get_dt_since_last_call();
+  HAL_Delay(2);
 
 
   /* USER CODE END 2 */
@@ -1478,14 +1528,14 @@ int main(void)
 	  while (!(TIM3->SR & TIM_SR_UIF)) {}
 	  TIM3->SR &= ~TIM_SR_UIF;
 
-	  float dt = 0;
-	  int16_t IMU[6] = {0};
-	  int16_t Mag_raw[3] = {0};
-	  float Gyro[3] = {0};
-	  float Acc[3] = {0}, Norm_Acc[3] = {0}, A[3] = {0};
-	  float Mag[3] = {0};
-	  float BMP_temp = {0}, BMP_press = {0};
-	  float Rate[3] = {0}, Acc_angle[2] = {0}, Angle[3] = {0};
+	  static float dt = 0;
+	  static int16_t IMU[6] = {0};
+	  static int16_t Mag_raw[3] = {0};
+	  static float Gyro[3] = {0};
+	  static float Acc[3] = {0}, Norm_Acc[3] = {0}, A[3] = {0};
+	  static float Mag[3] = {0};
+	  static float BMP_temp = {0}, BMP_press = {0};
+	  static float Rate[3] = {0}, Acc_angle[2] = {0}, Angle[3] = {0};
 
 	  dt = Get_dt_since_last_call();
 
@@ -1495,23 +1545,23 @@ int main(void)
 
 	  Gyro_Calib_And_Convert_To_Deg(IMU, Gyro);
 	  Acc_Calib_And_Convert_To_ms2(IMU, Acc);
-	  Calibrate_Mag_Data(Mag);
-
-	  Filter_Gyro_And_Get_Rate(Rate, Gyro);
-	  Filter_Acc(Acc);
 	  Filter_Mag_Data(Mag_raw, Mag);
 
 	  Rotate_IMU_Frame(Gyro);
 	  Rotate_IMU_Frame(Acc);
 	  Rotate_IMU_Frame(Mag);
 
+	  Filter_Gyro_And_Get_Rate(Rate, Gyro);
+	  Filter_Acc(Acc);
+	  Calibrate_Mag_Data(Mag);
+
 	  for(int i = 0; i < 3; i++) A[i] = Acc[i];
 
 	  Normalize_Acc(Norm_Acc, Acc);
 	  Get_Acc_Angle(Acc_angle, Norm_Acc);
 
-	  Acc_angle[ROLL] *= RAD_TO_DEG;
-	  Acc_angle[PITCH] *= RAD_TO_DEG;
+	  //Acc_angle[ROLL] *= RAD_TO_DEG;
+	  //Acc_angle[PITCH] *= RAD_TO_DEG;
 
 	  Rate[ROLL] *= RAD_TO_DEG;
 	  Rate[PITCH] *= RAD_TO_DEG;
@@ -1555,11 +1605,11 @@ int main(void)
 //		  read = Capture_Position(avg_acc);
 //	  }
 
-	  //if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
-	  if(1){
+	  if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
+	  //if(1){
 
-		  float data[14] = {Angle[ROLL], Angle[PITCH],
-				  Angle[YAW], spare_var[1], spare_var[2], spare_var[3], Acc_Vertical_Cal, Angle[YAW], a_up, H_Motion.velocity, H_Motion.distance, Acc_Vertical_Cal, Yaw_Out};
+		  float data[15] = {Angle[ROLL], Angle[PITCH],
+				  Angle[YAW], dt, BMP_temp, BMP_press, Acc_Vertical_Cal, Angle[YAW], a_up, H_Motion.velocity, H_Motion.distance, Acc_Vertical_Cal, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -1584,7 +1634,7 @@ int main(void)
 		  Set_LED_Colour(WHITE);
 
 		  for(int i = 0; i < head; i++){
-			  float data[14] = {blackbox[i].Pitch_Gyro_data, blackbox[i].Pitch_Set_point, blackbox[i].Pitch_out, blackbox[i].Pitch_prev, 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+			  float data[15] = {blackbox[i].Pitch_Gyro_data, blackbox[i].Pitch_Set_point, blackbox[i].Pitch_out, blackbox[i].Pitch_prev, 4286, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
 			  if(i % 100 == 0) {
 				  if(!blink){
@@ -1615,7 +1665,7 @@ int main(void)
 
 	  H_Motion.distance += H_Motion.velocity*dt;
 
-	  if (Yaw_channel < 1050 && Throttle_channel < THROTTLE_HIGH && Throttle_channel > THROTTLE_LOW){
+	  if (Start == 0 && Yaw_channel < 1050 && Throttle_channel < THROTTLE_HIGH && Throttle_channel > THROTTLE_LOW){
 		  Start = 1;
 		  Set_LED_Colour(BLUE);
 	  }
@@ -1624,6 +1674,15 @@ int main(void)
 		  Start = 2;
 
 		  Set_LED_Colour(GREEN);
+	  }
+
+	  if (Yaw_channel > 1950 && Throttle_channel < 1050){
+		  Start = 0;
+		  Set_LED_Colour(YELLOW);
+		  Beep_Buzzer(OFF, 0);
+	  }
+
+	  if (Throttle_channel < 1100 && Start != 2){
 
 		  Pitch_Rate_PID.mesurment_prev = 0;
 		  Roll_Rate_PID.mesurment_prev = 0;
@@ -1659,24 +1718,23 @@ int main(void)
 
 		  reset_biquad(&Gyro_lowpass_pitch);
 		  reset_biquad(&Gyro_lowpass_roll);
-		  reset_biquad(&Acc_lowpass_yaw);
+		  reset_biquad(&Gyro_lowpass_yaw);
 
 		  reset_biquad(&Acc_lowpass_pitch);
 		  reset_biquad(&Acc_lowpass_roll);
-		  reset_biquad(&Gyro_lowpass_yaw);
+		  reset_biquad(&Acc_lowpass_yaw);
 
 		  Pitch_Out = 0;
 		  Roll_Out = 0;
 		  Yaw_Out = 0;
 
-		  Angle[ROLL] = Acc[ROLL];
-		  Angle[PITCH] = Acc[PITCH];
+		  Rotate_Quaternion_to_Drone_Frame(Acc_angle);
+		  Get_IMU_Angle(Angle);
 	  }
 
-	  if (Yaw_channel > 1950 && Throttle_channel < 1050){
+	  if(HAL_GetTick() - last_rx_ms > 2000) {
 		  Start = 0;
 		  Set_LED_Colour(YELLOW);
-		  Beep_Buzzer(OFF, 0);
 	  }
 
 	  if(Tune_roll_P){
@@ -1716,21 +1774,19 @@ int main(void)
 	  }
 
 	  if(long_switch_left_channel <= 1500){
-		  BMP390_Hold.Hold = false;
-		  altitude_hold = false;
-
-		  Altitude_PID.mesurment_prev = 0;
-		  Altitude_PID.integrator = 0;
-		  Altitude_PID.d_filtered = 0;
+	      BMP390_Hold.Hold = false;
+	      altitude_hold = false;
 	  }
 	  else{
-		  if(!BMP390_Hold.Hold){
-			  BMP390_Hold.Hold_throttle = Throttle_channel;
-			  BMP390_Hold.Hold_pressure = BMP_temp;
-			  BMP390_Hold.Hold = true;
-		  }
-
-		  altitude_hold = true;
+	      if(!BMP390_Hold.Hold && BMP_press > 0.0f){   // don't engage on an invalid reading
+	          BMP390_Hold.Hold_throttle = Throttle_channel;
+	          BMP390_Hold.Hold_pressure = BMP_press;   // was BMP_temp, which stored temperature
+	          Altitude_PID.mesurment_prev = BMP_press; // no D-term spike on the first call
+	          Altitude_PID.integrator = 0;
+	          Altitude_PID.d_filtered = 0;
+	          BMP390_Hold.Hold = true;
+	      }
+	      altitude_hold = BMP390_Hold.Hold;
 	  }
 
 	  Pitch_Offset = 0;
@@ -1755,14 +1811,14 @@ int main(void)
 		  Roll_desired = Roll_Offset;
 	  }
 	  else{
-		  Pitch_desired = update_pid(&Pitch_Angle_PID, Pitch_Offset, Angle[PITCH]);
-		  Roll_desired = update_pid(&Roll_Angle_PID, Roll_Offset, Angle[ROLL]);
+		  Pitch_desired = update_pid(&Pitch_Angle_PID, (Pitch_Offset*ANGLE_SENSITIVITY), Angle[PITCH]);
+		  Roll_desired = update_pid(&Roll_Angle_PID, (Roll_Offset*ANGLE_SENSITIVITY), Angle[ROLL]);
 	  }
 
 	  uint16_t Throttle_Out = 0;
 
 	  if(altitude_hold){
-		  Throttle_Out = Throttle_channel - update_pid(&Altitude_PID, BMP390_Hold.Hold_pressure, BMP390_Pressure);
+		  Throttle_Out = Throttle_channel - update_pid(&Altitude_PID, BMP390_Hold.Hold_pressure, BMP_press);
 	  }
 	  else{
 		  Throttle_Out = Throttle_channel;
@@ -1778,10 +1834,10 @@ int main(void)
 
 		  if(Throttle_Out > 1800) Throttle_Out = 1800;
 
-		  ESC_1_Pulse = Throttle_Out + Pitch_Out + Roll_Out + Yaw_Out;
-		  ESC_2_Pulse = Throttle_Out + Pitch_Out - Roll_Out - Yaw_Out;
-		  ESC_3_Pulse = Throttle_Out - Pitch_Out - Roll_Out + Yaw_Out;
-		  ESC_4_Pulse = Throttle_Out - Pitch_Out + Roll_Out - Yaw_Out;
+		  float esc1 = Throttle_Out + Pitch_Out + Roll_Out + Yaw_Out;
+		  float esc2 = Throttle_Out + Pitch_Out - Roll_Out - Yaw_Out;
+		  float esc3 = Throttle_Out - Pitch_Out - Roll_Out + Yaw_Out;
+		  float esc4 = Throttle_Out - Pitch_Out + Roll_Out - Yaw_Out;
 
 		  Com_Voltage = Com_Voltage * Voltage_comp_Alpha + Read_voltage() * (1 - Voltage_comp_Alpha);
 		  float correction_factor = voltage_max/Com_Voltage;
@@ -1798,21 +1854,25 @@ int main(void)
 			  Beep_Buzzer(ON, 10);
 		  }
 
+		  esc1 *= correction_factor;
+		  esc2 *= correction_factor;
+		  esc3 *= correction_factor;
+		  esc4 *= correction_factor;
 
-		  ESC_1_Pulse *= correction_factor;
-		  ESC_2_Pulse *= correction_factor;
-		  ESC_3_Pulse *= correction_factor;
-		  ESC_4_Pulse *= correction_factor;
+		  if(esc1 > ESC_MAX_PULSE) esc1 = ESC_MAX_PULSE;
+		  if(esc2 > ESC_MAX_PULSE) esc2 = ESC_MAX_PULSE;
+		  if(esc3 > ESC_MAX_PULSE) esc3 = ESC_MAX_PULSE;
+		  if(esc4 > ESC_MAX_PULSE) esc4 = ESC_MAX_PULSE;
 
-		  if(ESC_1_Pulse > 2000) ESC_1_Pulse = 2000;
-		  if(ESC_2_Pulse > 2000) ESC_2_Pulse = 2000;
-		  if(ESC_3_Pulse > 2000) ESC_3_Pulse = 2000;
-		  if(ESC_4_Pulse > 2000) ESC_4_Pulse = 2000;
+		  if(esc1 < ESC_MIN_PULSE_ARMED) esc1 = ESC_MIN_PULSE_ARMED;
+		  if(esc2 < ESC_MIN_PULSE_ARMED) esc2 = ESC_MIN_PULSE_ARMED;
+		  if(esc3 < ESC_MIN_PULSE_ARMED) esc3 = ESC_MIN_PULSE_ARMED;
+		  if(esc4 < ESC_MIN_PULSE_ARMED) esc4 = ESC_MIN_PULSE_ARMED;
 
-		  if(ESC_1_Pulse < 1100) ESC_1_Pulse = 1100;
-		  if(ESC_2_Pulse < 1100) ESC_2_Pulse = 1100;
-		  if(ESC_3_Pulse < 1100) ESC_3_Pulse = 1100;
-		  if(ESC_4_Pulse < 1100) ESC_4_Pulse = 1100;
+		  uint16_t ESC_1_Pulse = esc1;
+		  uint16_t ESC_2_Pulse = esc2;
+		  uint16_t ESC_3_Pulse = esc3;
+		  uint16_t ESC_4_Pulse = esc4;
 
 		  Set_ESC_Pulse(1, ESC_1_Pulse);
 		  Set_ESC_Pulse(2, ESC_2_Pulse);
@@ -1821,10 +1881,10 @@ int main(void)
 
 	  }
 	  else{
-		  Set_ESC_Pulse(1, 1000);
-		  Set_ESC_Pulse(2, 1000);
-		  Set_ESC_Pulse(3, 1000);
-		  Set_ESC_Pulse(4, 1000);
+		  Set_ESC_Pulse(1, ESC_MIN_PULSE);
+		  Set_ESC_Pulse(2, ESC_MIN_PULSE);
+		  Set_ESC_Pulse(3, ESC_MIN_PULSE);
+		  Set_ESC_Pulse(4, ESC_MIN_PULSE);
 	  }
 
     /* USER CODE END WHILE */
@@ -2245,6 +2305,8 @@ void HAL_UART_RxHalfCpltCallback(UART_HandleTypeDef *huart)
 		long_switch_left_channel   = ibus_buffer[(index + 17) % 32] << 8 | ibus_buffer[(index + 16) % 32];
 		long_switch_right_channel  = ibus_buffer[(index + 19) % 32] << 8 | ibus_buffer[(index + 18) % 32];
 		short_switch_right_channel = ibus_buffer[(index + 21) % 32] << 8 | ibus_buffer[(index + 20) % 32];
+
+		last_rx_ms = HAL_GetTick();
 	}
 }
 
@@ -2270,6 +2332,8 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 		long_switch_left_channel   = ibus_buffer[((index + 17) % 32) + 32] << 8 | ibus_buffer[((index + 16) % 32) + 32];
 		long_switch_right_channel  = ibus_buffer[((index + 19) % 32) + 32] << 8 | ibus_buffer[((index + 18) % 32) + 32];
 		short_switch_right_channel = ibus_buffer[((index + 21) % 32) + 32] << 8 | ibus_buffer[((index + 20) % 32) + 32];
+
+		last_rx_ms = HAL_GetTick();
 	}
 }
 
