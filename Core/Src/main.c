@@ -83,14 +83,17 @@ typedef struct{
 
 typedef struct{
 	uint16_t Hold_throttle;
-	float Hold_pressure;
+	float Hold_alt;
 	bool Hold;
 }BMP390_Hold_t;
 
-typedef struct{
-	float velocity;
-	float distance;
-}H_Motion_t;
+typedef struct {
+    float alt, vel, bias;          // states
+    float k1, k2, k3;              // gains, from tau
+    float baro_alt;                // latest accepted baro altitude
+    float p0;                      // reference pressure captured at arming (Pa)
+    uint8_t rejects;
+} AltFilter_t;
 
 /* USER CODE END PTD */
 
@@ -117,6 +120,10 @@ typedef struct{
 #define STICK_SENSITIVITY			0.333f  //us to degree conversion ratio, 1us stick movement * STICK_SENSITITY = deg of movement
 #define ANGLE_SENSITIVITY			0.333f
 #define MAX_GYRO_DISTURBANCE		100.0f
+#define BMP390_POLL_RATE			50.0f
+#define ICM20948_MAG_POLL_RATE		100.0f
+#define TAU							2.0f
+#define INITIAL_BIAS				0.0f
 
 /*--------------------
   FIXED DEFINITIONS
@@ -139,6 +146,8 @@ typedef struct{
 #define PITCH						1
 #define YAW							2
 #define GRAVITY                     9.78f
+#define BMP390_POLL_DT				((1000)/BMP390_POLL_RATE)
+#define ICM20948_MAG_POLL_DT		((1000)/ICM20948_MAG_POLL_RATE)
 
 //ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
@@ -159,6 +168,9 @@ typedef struct{
 #define ICM20948_I2C_DATA_OUT       0x06
 #define ICM20948_USER_BANK          0x7F	//Register to select the bank to read or write
 #define ICM20948_EXT_SLV_DATA_0     0x3B
+#define BARO_GATE_M      			2.0f    // reject baro samples this far from the estimate
+#define BARO_MAX_REJECTS 			25      // ~0.5 s at 50 Hz, then accept it as a real change
+#define BIAS_LIMIT       			0.5f
 
 // Magnetometer definitions
 #define ICM20948_MAG_ADDRESS        0x0C
@@ -472,8 +484,7 @@ float alpha_yaw = 0.9f;
 BMP390_Calib_t BMP390_Calib;
 BMP390_NVM_t BMP390_NVM;
 BMP390_Hold_t BMP390_Hold;
-
-H_Motion_t H_Motion;
+AltFilter_t AltFilter;
 float avg_acc[3] = {0};
 
 	//Mag calibration data
@@ -525,10 +536,10 @@ void ICM20948_Gyro_Acc_Setup(void);	//setup function for ICM20948 to set gyro an
 void ICM20948_Mag_Setup(void);
 void BMP390_Setup(void);
 void Find_ICM20948_Mag(void);
-void Read_Mag_Data(int16_t *mag_raw);
+bool Read_Mag_Data(int16_t *mag_raw);
 static inline void Calibrate_Mag_Data(float *mag);
 static inline void Filter_Mag_Data(int16_t *mag_raw, float *mag);
-void BMP390_Read_Data(float *temp, float *press);
+bool BMP390_Read_Data(float *temp, float *press);
 void BMP390_Load_Trim_Coef_From_Sensor(BMP390_NVM_t *n);
 void BMP390_Load_Trim_Coef_into_Float(BMP390_NVM_t *n, BMP390_Calib_t *c);
 static float BMP390_Compensate_Temperature(uint32_t uncomp_temp, BMP390_Calib_t *calib_data);
@@ -559,6 +570,10 @@ static inline void reset_biquad(biquad_t *f);
 static inline void Set_LED_Colour(uint8_t colour);
 static inline void Beep_Buzzer(uint8_t state, uint8_t period);
 static inline void Beep_Tone(const uint16_t tone[][2], uint16_t size);
+static float Pressure_To_Alt(float p, float p0);
+void AltFilter_NewBaro(AltFilter_t *f, float pressure_pa);
+void AltFilter_Init(AltFilter_t *f, float tau, float p0, float bias0);
+void AltFilter_Update(AltFilter_t *f, float a_up, float dt);
 void biquad_set_notch(biquad_t *f, float fs, float f0, float Q);
 void biquad_set_lowpass(biquad_t *f, float fs, float fc, float Q);
 void Check_IMU_Output(void);
@@ -700,6 +715,45 @@ static inline void Beep_Tone(const uint16_t tone[][2], uint16_t size){
 	  }
 
 	  Beep_Buzzer(OFF, 0);
+}
+
+static float Pressure_To_Alt(float p, float p0){
+    return 44330.0f * (1.0f - powf(p / p0, 0.1903f));
+}
+
+void AltFilter_Init(AltFilter_t *f, float tau, float p0, float bias0){
+    f->k1 = 3.0f / tau;
+    f->k2 = 3.0f / (tau * tau);
+    f->k3 = 1.0f / (tau * tau * tau);
+    f->p0 = p0;
+    f->alt = 0.0f;  f->vel = 0.0f;  f->bias = bias0;
+    f->baro_alt = 0.0f;
+    f->rejects = 0;
+}
+
+void AltFilter_NewBaro(AltFilter_t *f, float pressure_pa){
+    float new_alt = Pressure_To_Alt(pressure_pa, f->p0);
+
+    if(fabsf(new_alt - f->alt) > BARO_GATE_M){
+        if(f->rejects < BARO_MAX_REJECTS){
+            f->rejects++;          // probably a spike (prop wash), ignore it
+            return;
+        }
+        f->alt = new_alt;          // persisted, so treat it as real and snap to it
+    }
+    f->rejects = 0;
+    f->baro_alt = new_alt;
+}
+
+void AltFilter_Update(AltFilter_t *f, float a_up, float dt){
+    float err = f->baro_alt - f->alt;       // held between baro samples
+
+    f->alt  += (f->vel + f->k1 * err) * dt;                 // uses the old vel
+    f->vel  += (a_up - f->bias + f->k2 * err) * dt;         // bias subtracted here
+    f->bias -= f->k3 * err * dt;
+
+    if(f->bias >  BIAS_LIMIT) f->bias =  BIAS_LIMIT;
+    if(f->bias < -BIAS_LIMIT) f->bias = -BIAS_LIMIT;
 }
 
 void biquad_set_notch(biquad_t *f, float fs, float f0, float Q){
@@ -853,7 +907,7 @@ void ICM20948_Mag_Read(uint8_t Address, uint8_t Bytes){
 	SPI_Write(ICM20948_CS_Pin, ICM20948_BANK_3, ICM20948_I2C_SLV0_CTRL, (ICM20948_I2C_READ_ENABLE | Bytes));
 }
 
-void BMP390_Read_Data(float *temp, float *press){
+bool BMP390_Read_Data(float *temp, float *press){
 
 	uint8_t Data_Array[7] = {0};
 	uint32_t Raw_Pressure, Raw_Temperature;
@@ -870,7 +924,11 @@ void BMP390_Read_Data(float *temp, float *press){
 
 		*temp = BMP390_Compensate_Temperature(Raw_Temperature, &BMP390_Calib);
 		*press = BMP390_Compensate_Pressure(Raw_Pressure, &BMP390_Calib);
+
+		return true;
 	}
+
+	return false;
 }
 
 void BMP390_Load_Trim_Coef_From_Sensor(BMP390_NVM_t *n){
@@ -976,7 +1034,7 @@ void Find_ICM20948_Mag(void){
 	HAL_Delay(100);
 }
 
-void Read_Mag_Data(int16_t *mag_raw){
+bool Read_Mag_Data(int16_t *mag_raw){
 
 	uint8_t Mag_data[MAG_DATA_READ_LENGTH];
 
@@ -987,7 +1045,11 @@ void Read_Mag_Data(int16_t *mag_raw){
 		mag_raw[X] = Mag_data[2] << LOAD_HIGH_BYTE_BIT_SHIFT | Mag_data[1];
 		mag_raw[Y] = Mag_data[4] << LOAD_HIGH_BYTE_BIT_SHIFT | Mag_data[3];
 		mag_raw[Z] = Mag_data[6] << LOAD_HIGH_BYTE_BIT_SHIFT | Mag_data[5];
+
+		return true;
 	}
+
+	return false;
 }
 
 static inline void Filter_Mag_Data(int16_t *mag_raw, float *mag){
@@ -1536,12 +1598,21 @@ int main(void)
 	  static float Mag[3] = {0};
 	  static float BMP_temp = {0}, BMP_press = {0};
 	  static float Rate[3] = {0}, Acc_angle[2] = {0}, Angle[3] = {0};
+	  static float mag_dt = 0;
+	  static float bmp_dt = 0;
 
 	  dt = Get_dt_since_last_call();
 
 	  Receive_IMU_Data(IMU);
-	  Read_Mag_Data(Mag_raw);
-	  BMP390_Read_Data(&BMP_temp, &BMP_press);
+
+	  if(mag_dt >= ICM20948_MAG_POLL_DT) if(Read_Mag_Data(Mag_raw)) mag_dt = 0;
+	  mag_dt += dt;
+
+	  if(bmp_dt >= BMP390_POLL_DT) if(BMP390_Read_Data(&BMP_temp, &BMP_press)){
+		  AltFilter_NewBaro(&AltFilter, BMP_press);
+		  bmp_dt = 0;
+	  }
+	  bmp_dt += dt;
 
 	  Gyro_Calib_And_Convert_To_Deg(IMU, Gyro);
 	  Acc_Calib_And_Convert_To_ms2(IMU, Acc);
@@ -1609,7 +1680,7 @@ int main(void)
 	  //if(1){
 
 		  float data[15] = {Angle[ROLL], Angle[PITCH],
-				  Angle[YAW], dt, BMP_temp, BMP_press, Acc_Vertical_Cal, Angle[YAW], a_up, H_Motion.velocity, H_Motion.distance, Acc_Vertical_Cal, Yaw_Out};
+				  Angle[YAW], dt, BMP_temp, BMP_press, Acc_Vertical_Cal, Angle[YAW], a_up, AltFilter.vel, AltFilter.alt, Acc_Vertical_Cal, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -1660,13 +1731,12 @@ int main(void)
 	  }
 
 	  a_up = World_Z_Accel(q, A) - Acc_Vertical_Cal;
+	  AltFilter_Update(&AltFilter, a_up, dt);
 
-	  H_Motion.velocity += a_up*dt;
-
-	  H_Motion.distance += H_Motion.velocity*dt;
 
 	  if (Start == 0 && Yaw_channel < 1050 && Throttle_channel < THROTTLE_HIGH && Throttle_channel > THROTTLE_LOW){
 		  Start = 1;
+		  AltFilter_Init(&AltFilter, TAU, BMP_press, INITIAL_BIAS);
 		  Set_LED_Colour(BLUE);
 	  }
 
@@ -1780,7 +1850,7 @@ int main(void)
 	  else{
 	      if(!BMP390_Hold.Hold && BMP_press > 0.0f){   // don't engage on an invalid reading
 	          BMP390_Hold.Hold_throttle = Throttle_channel;
-	          BMP390_Hold.Hold_pressure = BMP_press;   // was BMP_temp, which stored temperature
+	          BMP390_Hold.Hold_alt = Pressure_To_Alt(BMP_press, AltFilter.p0);   // was BMP_temp, which stored temperature
 	          Altitude_PID.mesurment_prev = BMP_press; // no D-term spike on the first call
 	          Altitude_PID.integrator = 0;
 	          Altitude_PID.d_filtered = 0;
@@ -1818,7 +1888,7 @@ int main(void)
 	  uint16_t Throttle_Out = 0;
 
 	  if(altitude_hold){
-		  Throttle_Out = Throttle_channel - update_pid(&Altitude_PID, BMP390_Hold.Hold_pressure, BMP_press);
+		  Throttle_Out = Throttle_channel - update_pid(&Altitude_PID, BMP390_Hold.Hold_alt, AltFilter.alt);
 	  }
 	  else{
 		  Throttle_Out = Throttle_channel;
