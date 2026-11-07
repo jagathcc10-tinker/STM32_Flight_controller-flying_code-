@@ -1387,16 +1387,16 @@ int main(void)
 		  if(ESC_4_Pulse < 1100) ESC_4_Pulse = 1100;
 
 		  uint16_t T_in = 0;
-		  if(Trottle_channel > 1500) T_in = 1500;
+		  if(Trottle_channel > 1800) T_in = 1800;
 		  else T_in = Trottle_channel;
 
-		  Set_ESC_Pulse(1, T_in);
-		  //Set_ESC_Pulse(2, T_in);
+		  //Set_ESC_Pulse(1, T_in);
+		  Set_ESC_Pulse(2, T_in);
 		  //Set_ESC_Pulse(3, T_in);
 		  //Set_ESC_Pulse(4, T_in);
 
-		  //Set_ESC_Pulse(1, 1000);
-		  Set_ESC_Pulse(2, 1000);
+		  Set_ESC_Pulse(1, 1000);
+		  //Set_ESC_Pulse(2, 1000);
 		  Set_ESC_Pulse(3, 1000);
 		  Set_ESC_Pulse(4, 1000);
 
