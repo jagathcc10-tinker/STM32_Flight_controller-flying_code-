@@ -245,7 +245,7 @@ typedef struct {
 #define CYAN    (GREEN + BLUE)
 #define WHITE   (RED + GREEN + BLUE)
 
-#define DEG_TO_RAD 0.174532925f
+#define DEG_TO_RAD 0.0174532925f
 #define RAD_TO_DEG 57.2957795f
 
 #define TIM3_preset ((1000000 / Loop_speed) - 1)
@@ -1344,6 +1344,10 @@ static inline void Get_IMU_Angle(float *angle){
     angle[ROLL]  = (atan2f(2*(q[0]*q[1] + q[2]*q[3]), 1 - 2*(q[1]*q[1] + q[2]*q[2]))) * RAD_TO_DEG;
     angle[PITCH] = -(asinf(2.0f * (q[0]*q[2] - q[3]*q[1]))) * RAD_TO_DEG;
     angle[YAW]   = -(atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
+
+    spare_var[1] = angle[ROLL];
+    spare_var[2] = angle[PITCH];
+    spare_var[3] = angle[YAW];
 }
 
 // returns 1 on success
@@ -1564,9 +1568,9 @@ int main(void)
   HAL_Delay(10);
   IMU_calibration();
   HAL_Delay(10);
-  Check_IMU_Output();
-  HAL_Delay(10);
-  Check_Receiver_Output();
+  //Check_IMU_Output();
+  //HAL_Delay(10);
+  //Check_Receiver_Output();
   HAL_Delay(10);
   Read_voltage();
   HAL_Delay(10);
@@ -1591,10 +1595,10 @@ int main(void)
 	  TIM3->SR &= ~TIM_SR_UIF;
 
 	  static float dt = 0;
-	  static int16_t IMU[6] = {0};
+	  int16_t IMU[6] = {0};
 	  static int16_t Mag_raw[3] = {0};
 	  static float Gyro[3] = {0};
-	  static float Acc[3] = {0}, Norm_Acc[3] = {0}, A[3] = {0};
+	  float Acc[3] = {0}, Norm_Acc[3] = {0}, A[3] = {0};
 	  static float Mag[3] = {0};
 	  static float BMP_temp = {0}, BMP_press = {0};
 	  static float Rate[3] = {0}, Acc_angle[2] = {0}, Angle[3] = {0};
@@ -1641,9 +1645,9 @@ int main(void)
 	  Acc_Gyro_Mahony_filter(Norm_Acc, Gyro);
 	  //Mag_Gyro_Mahony_filter(Mag, Gyro);
 
-	  spare_var[1] = Gyro[X];
-	  spare_var[2] = Gyro[Y];
-	  spare_var[3] = Gyro[Z];
+//	  spare_var[1] = Gyro[X];
+//	  spare_var[2] = Gyro[Y];
+//	  spare_var[3] = Gyro[Z];
 
 	  Set_Quaternions(Gyro, dt);
 	  Get_IMU_Angle(Angle);
@@ -1676,11 +1680,11 @@ int main(void)
 //		  read = Capture_Position(avg_acc);
 //	  }
 
-	  if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
-	  //if(1){
+	  //if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
+	  if(1){
 
-		  float data[15] = {Angle[ROLL], Angle[PITCH],
-				  Angle[YAW], dt, BMP_temp, BMP_press, Acc_Vertical_Cal, Angle[YAW], a_up, AltFilter.vel, AltFilter.alt, Acc_Vertical_Cal, Yaw_Out};
+		  float data[15] = {spare_var[1], spare_var[2],
+				  spare_var[3], Acc_angle[ROLL], Acc_angle[PITCH], Rate[ROLL], Rate[PITCH], Rate[YAW], spare_var[4], Acc[Y], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
