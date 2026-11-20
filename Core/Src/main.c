@@ -84,6 +84,7 @@ typedef struct{
 typedef struct{
 	uint16_t Hold_throttle;
 	float Hold_alt;
+	float Hold_vel;
 	bool Hold;
 }BMP390_Hold_t;
 
@@ -146,8 +147,8 @@ typedef struct {
 #define PITCH						1
 #define YAW							2
 #define GRAVITY                     9.78f
-#define BMP390_POLL_DT				((1000)/BMP390_POLL_RATE)
-#define ICM20948_MAG_POLL_DT		((1000)/ICM20948_MAG_POLL_RATE)
+#define BMP390_POLL_DT				((1.000f)/(BMP390_POLL_RATE))
+#define ICM20948_MAG_POLL_DT		((1.000f)/(ICM20948_MAG_POLL_RATE))
 
 //ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
@@ -276,7 +277,7 @@ DMA_HandleTypeDef hdma_usart2_tx;
 bool Tune_roll_P = false, Tune_roll_I = false, Tune_roll_D = false, Tune_pitch_P = false, Tune_pitch_I = false, Tune_pitch_D = false;
 
 //Data collected boolean
-bool Data = false;
+bool Blackbox_Data = false;
 
 // P, I, D tuning max and min (temporary only used while PID tuning)
 const float P_roll_max = 3.0f,  P_roll_min = 0.8f;
@@ -324,9 +325,15 @@ pid_ctrl_t Yaw_Angle_PID = {
 
 //Altitude
 pid_ctrl_t Altitude_PID = {
-	.kp = 1.0f, .ki = 0.1f, .kd = 4.0f,
+	.kp = 0.5f, .ki = 0.0f, .kd = 0.0f,
 	.d_alpha = 0.0f,
-	.i_limit = 200.0f, .out_limit = 300.0f
+	.i_limit = 0.0, .out_limit = 1.5f
+};
+
+pid_ctrl_t Velocity_PID = {
+	.kp = 80.0f, .ki = 1.0f, .kd = 0.0f,
+	.d_alpha = 0.0f,
+	.i_limit = 80.0f, .out_limit = 150.0f
 };
 
 //notch filter
@@ -919,9 +926,6 @@ bool BMP390_Read_Data(float *temp, float *press){
 		Raw_Pressure = Data_Array[3] << 16 | Data_Array[2] << 8 | Data_Array[1];
 		Raw_Temperature = Data_Array[6] << 16 | Data_Array[5] << 8 | Data_Array[4];
 
-//		spare_var[0] = Raw_Pressure;
-//		spare_var[1] = Raw_Temperature;
-
 		*temp = BMP390_Compensate_Temperature(Raw_Temperature, &BMP390_Calib);
 		*press = BMP390_Compensate_Pressure(Raw_Pressure, &BMP390_Calib);
 
@@ -1344,10 +1348,6 @@ static inline void Get_IMU_Angle(float *angle){
     angle[ROLL]  = (atan2f(2*(q[0]*q[1] + q[2]*q[3]), 1 - 2*(q[1]*q[1] + q[2]*q[2]))) * RAD_TO_DEG;
     angle[PITCH] = -(asinf(2.0f * (q[0]*q[2] - q[3]*q[1]))) * RAD_TO_DEG;
     angle[YAW]   = -(atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
-
-    spare_var[1] = angle[ROLL];
-    spare_var[2] = angle[PITCH];
-    spare_var[3] = angle[YAW];
 }
 
 // returns 1 on success
@@ -1604,19 +1604,20 @@ int main(void)
 	  static float Rate[3] = {0}, Acc_angle[2] = {0}, Angle[3] = {0};
 	  static float mag_dt = 0;
 	  static float bmp_dt = 0;
+//	  static float time_in_sec = 0;
 
 	  dt = Get_dt_since_last_call();
 
 	  Receive_IMU_Data(IMU);
 
-	  if(mag_dt >= ICM20948_MAG_POLL_DT) if(Read_Mag_Data(Mag_raw)) mag_dt = 0;
 	  mag_dt += dt;
+	  if(mag_dt >= ICM20948_MAG_POLL_DT) if(Read_Mag_Data(Mag_raw)) mag_dt = 0;
 
+	  bmp_dt += dt;
 	  if(bmp_dt >= BMP390_POLL_DT) if(BMP390_Read_Data(&BMP_temp, &BMP_press)){
 		  AltFilter_NewBaro(&AltFilter, BMP_press);
 		  bmp_dt = 0;
 	  }
-	  bmp_dt += dt;
 
 	  Gyro_Calib_And_Convert_To_Deg(IMU, Gyro);
 	  Acc_Calib_And_Convert_To_ms2(IMU, Acc);
@@ -1645,12 +1646,30 @@ int main(void)
 	  Acc_Gyro_Mahony_filter(Norm_Acc, Gyro);
 	  //Mag_Gyro_Mahony_filter(Mag, Gyro);
 
-//	  spare_var[1] = Gyro[X];
-//	  spare_var[2] = Gyro[Y];
-//	  spare_var[3] = Gyro[Z];
-
 	  Set_Quaternions(Gyro, dt);
 	  Get_IMU_Angle(Angle);
+
+//	  time_in_sec += dt;
+//
+//	  if(time_in_sec >= 5 && time_in_sec <= 5.1){
+//		  Throttle_channel = 1000;
+//		  Yaw_channel = 1000;
+//	  }
+//	  else if(time_in_sec >= 7 && time_in_sec <= 7.1){
+//		  Throttle_channel = 1000;
+//		  Yaw_channel = 1500;
+//	  }
+//	  else{
+//		  //Throttle_channel = 1000;
+//		  Pitch_channel = 1500;
+//		  Roll_channel = 1500;
+//		  //Yaw_channel= 1500;
+//	  }
+//
+//	  if(time_in_sec >= 20){
+//		  Throttle_channel = 1300;
+//		  long_switch_left_channel = 2000;
+//	  }
 
 //	  if (magx_max < Magx){
 //		  magx_max = Magx;
@@ -1683,8 +1702,8 @@ int main(void)
 	  //if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
 	  if(1){
 
-		  float data[15] = {spare_var[1], spare_var[2],
-				  spare_var[3], Acc_angle[ROLL], Acc_angle[PITCH], Rate[ROLL], Rate[PITCH], Rate[YAW], spare_var[4], Acc[Y], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
+		  float data[15] = {AltFilter.alt , AltFilter.baro_alt,
+				  AltFilter.vel, AltFilter.bias, BMP_press, spare_var[0], spare_var[1], spare_var[2], spare_var[4], Acc[Y], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -1698,7 +1717,7 @@ int main(void)
 		  head++;
 
 		  if (head >= (sizeof(blackbox)/sizeof(blackbox[0]) - 1)){
-			  Data = true;
+			  Blackbox_Data = true;
 			  Set_LED_Colour(MAGENTA);
 			  head = ((sizeof(blackbox)/sizeof(blackbox[0])) - 1);
 		  }
@@ -1737,7 +1756,6 @@ int main(void)
 	  a_up = World_Z_Accel(q, A) - Acc_Vertical_Cal;
 	  AltFilter_Update(&AltFilter, a_up, dt);
 
-
 	  if (Start == 0 && Yaw_channel < 1050 && Throttle_channel < THROTTLE_HIGH && Throttle_channel > THROTTLE_LOW){
 		  Start = 1;
 		  AltFilter_Init(&AltFilter, TAU, BMP_press, INITIAL_BIAS);
@@ -1746,17 +1764,6 @@ int main(void)
 
 	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Throttle_channel < THROTTLE_HIGH){
 		  Start = 2;
-
-		  Set_LED_Colour(GREEN);
-	  }
-
-	  if (Yaw_channel > 1950 && Throttle_channel < 1050){
-		  Start = 0;
-		  Set_LED_Colour(YELLOW);
-		  Beep_Buzzer(OFF, 0);
-	  }
-
-	  if (Throttle_channel < 1100 && Start != 2){
 
 		  Pitch_Rate_PID.mesurment_prev = 0;
 		  Roll_Rate_PID.mesurment_prev = 0;
@@ -1804,6 +1811,13 @@ int main(void)
 
 		  Rotate_Quaternion_to_Drone_Frame(Acc_angle);
 		  Get_IMU_Angle(Angle);
+		  Set_LED_Colour(GREEN);
+	  }
+
+	  if (Yaw_channel > 1950 && Throttle_channel < 1050){
+		  Start = 0;
+		  Set_LED_Colour(YELLOW);
+		  Beep_Buzzer(OFF, 0);
 	  }
 
 	  if(HAL_GetTick() - last_rx_ms > 2000) {
@@ -1849,12 +1863,13 @@ int main(void)
 
 	  if(long_switch_left_channel <= 1500){
 	      BMP390_Hold.Hold = false;
-	      altitude_hold = false;
+	      altitude_hold = BMP390_Hold.Hold;
 	  }
 	  else{
 	      if(!BMP390_Hold.Hold && BMP_press > 0.0f){   // don't engage on an invalid reading
 	          BMP390_Hold.Hold_throttle = Throttle_channel;
 	          BMP390_Hold.Hold_alt = Pressure_To_Alt(BMP_press, AltFilter.p0);   // was BMP_temp, which stored temperature
+	          BMP390_Hold.Hold_vel = 0;
 	          Altitude_PID.mesurment_prev = BMP_press; // no D-term spike on the first call
 	          Altitude_PID.integrator = 0;
 	          Altitude_PID.d_filtered = 0;
@@ -1890,9 +1905,13 @@ int main(void)
 	  }
 
 	  uint16_t Throttle_Out = 0;
+	  float Target_vel = 0;
 
 	  if(altitude_hold){
-		  Throttle_Out = Throttle_channel - update_pid(&Altitude_PID, BMP390_Hold.Hold_alt, AltFilter.alt);
+		  Target_vel = update_pid(&Altitude_PID, BMP390_Hold.Hold_alt, AltFilter.alt);
+		  spare_var[1] = Target_vel;
+		  spare_var[2] = update_pid(&Velocity_PID, Target_vel, AltFilter.vel);
+		  Throttle_Out = Throttle_channel + spare_var[2];
 	  }
 	  else{
 		  Throttle_Out = Throttle_channel;
@@ -1919,11 +1938,11 @@ int main(void)
 		  if (correction_factor > 1.26f) correction_factor = 1.26f;
 		  else if (correction_factor < 1.0f) correction_factor = 1.0f;
 
-		  if (Com_Voltage > voltage_min && !Data){
+		  if (Com_Voltage > voltage_min && !Blackbox_Data){
 			  Set_LED_Colour(GREEN);
 			  Beep_Buzzer(OFF, 0);
 		  }
-		  else if (Com_Voltage <= voltage_min && !Data){
+		  else if (Com_Voltage <= voltage_min && !Blackbox_Data){
 			  Set_LED_Colour(RED);
 			  Beep_Buzzer(ON, 10);
 		  }
