@@ -1568,9 +1568,9 @@ int main(void)
   HAL_Delay(10);
   IMU_calibration();
   HAL_Delay(10);
-  //Check_IMU_Output();
-  //HAL_Delay(10);
-  //Check_Receiver_Output();
+  Check_IMU_Output();
+  HAL_Delay(10);
+  Check_Receiver_Output();
   HAL_Delay(10);
   Read_voltage();
   HAL_Delay(10);
