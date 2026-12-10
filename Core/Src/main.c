@@ -1809,8 +1809,8 @@ int main(void)
 		  Roll_Out = 0;
 		  Yaw_Out = 0;
 
-		  Rotate_Quaternion_to_Drone_Frame(Acc_angle);
-		  Get_IMU_Angle(Angle);
+		  //Rotate_Quaternion_to_Drone_Frame(Acc_angle);
+		  //Get_IMU_Angle(Angle);
 		  Set_LED_Colour(GREEN);
 	  }
 
