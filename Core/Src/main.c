@@ -249,7 +249,7 @@ typedef struct {
 #define DEG_TO_RAD 0.0174532925f
 #define RAD_TO_DEG 57.2957795f
 
-#define TIM3_preset ((1000000 / Loop_speed) - 1)
+#define TIM3_preset (((1000000) / (Loop_speed)) - (1))
 #define TONE_LEN(t) (sizeof(t) / sizeof((t)[0]))
 
 /* USER CODE END PM */
@@ -264,6 +264,7 @@ TIM_HandleTypeDef htim3;
 
 UART_HandleTypeDef huart1;
 UART_HandleTypeDef huart2;
+UART_HandleTypeDef huart6;
 DMA_HandleTypeDef hdma_usart1_rx;
 DMA_HandleTypeDef hdma_usart2_tx;
 
@@ -274,7 +275,7 @@ DMA_HandleTypeDef hdma_usart2_tx;
   --------------------*/
 
 //PID tuning enable
-bool Tune_roll_P = false, Tune_roll_I = false, Tune_roll_D = false, Tune_pitch_P = false, Tune_pitch_I = false, Tune_pitch_D = false;
+bool Tune_roll_P = false, Tune_roll_I = false, Tune_roll_D = false, Tune_pitch_P = false, Tune_pitch_I = false, Tune_pitch_D = false, Tune_pitch_acc_offset = false, Tune_roll_acc_offset = false;
 
 //Data collected boolean
 bool Blackbox_Data = false;
@@ -421,7 +422,9 @@ const float kp_mag = 0.00001f;
 const float Gyro_unit = (1.0f/65.5f);
 
 // Accelerometer offset angle in degrees
-const float Acc_roll_offset = -3.80f, Acc_pitch_offset = 0.89f;
+const float Acc_roll_offset_min = -2.00f, Acc_pitch_offset_min = 0.00f;
+const float Acc_roll_offset_max = -6.00f, Acc_pitch_offset_max = 2.00f;
+float Acc_roll_offset = 0.00f, Acc_pitch_offset = 0.00f;
 const float Acc_offset[3] = {-38.1355f, -110.7465f, -4.2175f};
 const float Acc_scale[3] = {(GRAVITY/4095.3115f), (GRAVITY/4097.5555f), (GRAVITY/4109.9435f)};
 const float Acc_LSB_to_ms = (GRAVITY/4100.9368f); //0.00238245687
@@ -535,6 +538,7 @@ static void MX_USART1_UART_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_TIM2_Init(void);
+static void MX_USART6_UART_Init(void);
 /* USER CODE BEGIN PFP */
 
 void SPI_Write(uint16_t Module, uint8_t Bank, uint8_t Reg, uint8_t Data);	//SPI write function single byte
@@ -1518,6 +1522,7 @@ int main(void)
   MX_TIM3_Init();
   MX_USART2_UART_Init();
   MX_TIM2_Init();
+  MX_USART6_UART_Init();
   /* USER CODE BEGIN 2 */
 
   HAL_TIM_Base_Start(&htim3);
@@ -1849,6 +1854,14 @@ int main(void)
 	  if(Tune_pitch_D){
 		  float pot_pitch_D = (float)(pot_left_channel - 1000) / 1000.0f;
 		  Pitch_Rate_PID.kd = D_pitch_min + pot_pitch_D * (D_pitch_max - D_pitch_min);
+	  }
+	  if(Tune_pitch_acc_offset){
+		  float pot_pitch_acc_offset = (float)(pot_left_channel - 1000) / 1000.0f;
+		  Acc_pitch_offset = Acc_pitch_offset_min + pot_pitch_acc_offset * (Acc_pitch_offset_max - Acc_pitch_offset_min);
+	  }
+	  if(Tune_roll_acc_offset){
+		  float pot_roll_acc_offset = (float)(pot_right_channel - 1000) / 1000.0f;
+		  Acc_roll_offset = Acc_roll_offset_min + pot_roll_acc_offset * (Acc_roll_offset_max - Acc_roll_offset_min);
 	  }
 
 	  bool acro_mode;
@@ -2301,6 +2314,39 @@ static void MX_USART2_UART_Init(void)
   /* USER CODE BEGIN USART2_Init 2 */
 
   /* USER CODE END USART2_Init 2 */
+
+}
+
+/**
+  * @brief USART6 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART6_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART6_Init 0 */
+
+  /* USER CODE END USART6_Init 0 */
+
+  /* USER CODE BEGIN USART6_Init 1 */
+
+  /* USER CODE END USART6_Init 1 */
+  huart6.Instance = USART6;
+  huart6.Init.BaudRate = 115200;
+  huart6.Init.WordLength = UART_WORDLENGTH_8B;
+  huart6.Init.StopBits = UART_STOPBITS_1;
+  huart6.Init.Parity = UART_PARITY_NONE;
+  huart6.Init.Mode = UART_MODE_TX_RX;
+  huart6.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart6.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_HalfDuplex_Init(&huart6) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART6_Init 2 */
+
+  /* USER CODE END USART6_Init 2 */
 
 }
 
