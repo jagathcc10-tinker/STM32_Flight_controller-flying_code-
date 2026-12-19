@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <math.h> // libraty for complex math functions like trigonometry
 #include <stdbool.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -96,6 +97,12 @@ typedef struct {
     uint8_t rejects;
 } AltFilter_t;
 
+typedef struct {
+	uint8_t type;
+	uint8_t len;
+	volatile int32_t value;
+} sens_t;
+
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -125,6 +132,8 @@ typedef struct {
 #define ICM20948_MAG_POLL_RATE		100.0f
 #define TAU							2.0f
 #define INITIAL_BIAS				0.0f
+#define SU							USART6
+#define SENS_COUNT 					3
 
 /*--------------------
   FIXED DEFINITIONS
@@ -462,6 +471,16 @@ uint8_t ibus_buffer[IBUS_BUFFER_SIZE]; // Circular buffer for DMA reception
 // Uart 2
 volatile uint8_t tx_ready = 1;
 
+// Uart 6
+sens_t  sens[SENS_COUNT] = {
+
+    { 0xF9, 2, 8  },
+    { 0x03, 2, 8   },
+    { 0x01, 2, 400 },
+};
+
+static uint8_t rx[4], rxi;
+static uint8_t tx_buf[8], tx_len, tx_idx, echo_left;
 /*--------------------
   TIMER VARIABLES
   --------------------*/
@@ -523,8 +542,10 @@ float Pitch_P_Out = 0, Pitch_I_Out = 0, Pitch_D_Out = 0;
 float Pitch_Offset = 0, Roll_Offset = 0, Yaw_Offset = 0;
 float AL_Pitch = 0, AL_Roll = 0;
 
+//Other variables
 float spare_var[10];
 float spare_vara[3];
+volatile uint8_t reg_read[10] = {0};
 
 /* USER CODE END PV */
 
@@ -592,6 +613,9 @@ void biquad_set_lowpass(biquad_t *f, float fs, float fc, float Q);
 void Check_IMU_Output(void);
 void Check_Receiver_Output(void);
 void Rotate_IMU_Frame(float *rx);
+static uint8_t finish(uint8_t n);
+static void handle_poll(const uint8_t *p);
+void sens_irq(void);
 
 /* USER CODE END PFP */
 
@@ -745,6 +769,9 @@ void AltFilter_Init(AltFilter_t *f, float tau, float p0, float bias0){
 }
 
 void AltFilter_NewBaro(AltFilter_t *f, float pressure_pa){
+
+	if(f->p0 <= 0.0f || pressure_pa <= 0.0f) return;
+
     float new_alt = Pressure_To_Alt(pressure_pa, f->p0);
 
     if(fabsf(new_alt - f->alt) > BARO_GATE_M){
@@ -759,6 +786,9 @@ void AltFilter_NewBaro(AltFilter_t *f, float pressure_pa){
 }
 
 void AltFilter_Update(AltFilter_t *f, float a_up, float dt){
+
+	if(f->p0 <= 0.0f) return;
+
     float err = f->baro_alt - f->alt;       // held between baro samples
 
     f->alt  += (f->vel + f->k1 * err) * dt;                 // uses the old vel
@@ -1463,8 +1493,7 @@ void Check_Receiver_Output(void){
 
 TxPacket txPkt;
 
-void prepare_packet(const float *data_packet)
-{
+void prepare_packet(const float *data_packet){
 
 	txPkt.header = 0xAA;
 
@@ -1475,8 +1504,8 @@ void prepare_packet(const float *data_packet)
     txPkt.crc = 0;
 }
 
-void send_packet(void)
-{
+void send_packet(void){
+
     if (tx_ready) {
         tx_ready = 0;   // lock
         HAL_UART_Transmit_DMA(
@@ -1487,6 +1516,68 @@ void send_packet(void)
     }
 }
 
+static uint8_t finish(uint8_t n){
+
+    uint16_t sum = 0xFFFF;
+    for (uint8_t i = 0; i < n; i++) sum -= tx_buf[i];
+    tx_buf[n]     = sum & 0xFF;
+    tx_buf[n + 1] = sum >> 8;
+    return n + 2;
+}
+
+static void handle_poll(const uint8_t *p){
+
+    uint8_t cmd  = p[1] & 0xF0;
+    uint8_t addr = p[1] & 0x0F;
+
+    if (addr < 1 || addr > SENS_COUNT) return;
+
+    const sens_t *s = &sens[addr - 1];
+    uint8_t n;
+
+    switch (cmd) {
+    case 0x80:                                  // discover: echo packet
+        memcpy(tx_buf, p, 4); n = 4; break;
+    case 0x90:                                  // type query
+        tx_buf[0] = 6; tx_buf[1] = p[1];
+        tx_buf[2] = s->type; tx_buf[3] = s->len;
+        n = finish(4); break;
+    case 0xA0: {                                // measurement
+        int32_t v = s->value;
+        tx_buf[0] = 4 + s->len; tx_buf[1] = p[1];
+        for (uint8_t i = 0; i < s->len; i++) tx_buf[2 + i] = (v >> (8 * i)) & 0xFF;
+        n = finish(2 + s->len); break; }
+    default: return;
+    }
+    tx_len = n; tx_idx = 0; echo_left = n;
+    SU->CR1 |= USART_CR1_TXEIE;
+}
+
+void sens_irq(void){
+
+    uint32_t sr = SU->SR;
+
+    if (sr & (USART_SR_ORE | USART_SR_FE | USART_SR_NE)) {
+        (void)SU->DR;                           // SR then DR read clears the flag
+        rxi = 0;
+        return;
+    }
+    if (sr & USART_SR_RXNE) {
+        uint8_t b = SU->DR;
+        if (echo_left) { echo_left--; return; } // discard our own echo
+        if (rxi == 0 && b != 0x04) return;
+        rx[rxi++] = b;
+        if (rxi == 4) {
+            rxi = 0;
+            uint16_t sum = 0xFFFF - rx[0] - rx[1];
+            if (sum == (uint16_t)(rx[2] | (rx[3] << 8))) handle_poll(rx);
+        }
+    }
+    if ((sr & USART_SR_TXE) && (SU->CR1 & USART_CR1_TXEIE)) {
+        SU->DR = tx_buf[tx_idx++];
+        if (tx_idx == tx_len) SU->CR1 &= ~USART_CR1_TXEIE;
+    }
+}
 /* USER CODE END 0 */
 
 /**
@@ -1528,6 +1619,7 @@ int main(void)
   HAL_TIM_Base_Start(&htim3);
   HAL_TIM_Base_Start(&htim2);
   HAL_UART_Receive_DMA(&huart1, ibus_buffer, IBUS_BUFFER_SIZE);
+  __HAL_UART_ENABLE_IT(&huart6, UART_IT_RXNE);
 
   HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);  // ESC 1
   HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2);  // ESC 2
@@ -1705,10 +1797,9 @@ int main(void)
 //		  read = Capture_Position(avg_acc);
 //	  }
 
-	  if (short_switch_right_channel < 1100 && short_switch_right_channel > 900 && Start == 0){
+	  if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
 
-		  float data[15] = {AltFilter.alt , AltFilter.baro_alt,
-				  AltFilter.vel, AltFilter.bias, BMP_press, spare_var[0], spare_var[1], spare_var[2], spare_var[4], Acc[Y], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
+		  float data[15] = {Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Acc[Y], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -1935,6 +2026,10 @@ int main(void)
 	  Pitch_Out = update_pid(&Pitch_Rate_PID, Pitch_desired, Rate[PITCH]);
 	  Roll_Out = update_pid(&Roll_Rate_PID, Roll_desired, Rate[ROLL]);
 	  Yaw_Out = update_pid(&Yaw_Rate_PID, Yaw_Offset, Rate[YAW]);
+
+	  sens[0].value = (int32_t)(Com_Voltage * 100.0f);
+	  sens[1].value = (int32_t)(8);
+	  sens[2].value = (int32_t)(BMP_temp * 10.0f) + 400;
 
 	  if(Start == 2){
 
