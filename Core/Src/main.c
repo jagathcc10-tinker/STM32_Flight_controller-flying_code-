@@ -111,10 +111,10 @@ typedef struct {
 /*--------------------
   TUNABLE DEFINITIONS
   --------------------*/
-#define Loop_speed                  400.0f  //Variable loop rate (250hz / loops per second)
+#define Loop_speed                  400.0f  //Variable loop rate (400hz, loops per second)
 #define ICM20948_GYRO_500ds 		0x03	//gyro configuration register value to be set for 500ds max range and 65.5 per degree per second
 #define ICM20948_ACC_8g 			0x05	//accelerometer configuration register value to be set for 8g max range and 4096 per g
-#define MAX_STARTUP_TILT			10      //degrees tilt acceptable while starting up
+#define MAX_STARTUP_TILT			20      //degrees tilt acceptable while starting up
 #define ESC_MAX_PULSE  				2000	//Maximum pulse length accepted by the esc
 #define ESC_MIN_PULSE				1000	//Minimum pulse length accepted by the esc
 #define ESC_MIN_PULSE_ARMED			1100    //Minimum pulse while armed
@@ -474,9 +474,9 @@ volatile uint8_t tx_ready = 1;
 // Uart 6
 sens_t  sens[SENS_COUNT] = {
 
-    { 0xF9, 2, 8  },
-    { 0x03, 2, 8   },
-    { 0x01, 2, 400 },
+    { 0x01, 2, 400  },
+    { 0x08, 2, 0   },
+    { 0x03, 2, 0 },
 };
 
 static uint8_t rx[4], rxi;
@@ -2027,9 +2027,9 @@ int main(void)
 	  Roll_Out = update_pid(&Roll_Rate_PID, Roll_desired, Rate[ROLL]);
 	  Yaw_Out = update_pid(&Yaw_Rate_PID, Yaw_Offset, Rate[YAW]);
 
-	  sens[0].value = (int32_t)(Com_Voltage * 100.0f);
-	  sens[1].value = (int32_t)(8);
-	  sens[2].value = (int32_t)(BMP_temp * 10.0f) + 400;
+	  sens[0].value = (int32_t)(AltFilter.alt * 10.0f) + 400;
+	  sens[1].value = (int32_t)(Angle[YAW]);
+	  sens[2].value = (int32_t)(Com_Voltage * 100.0f);
 
 	  if(Start == 2){
 
