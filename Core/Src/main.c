@@ -158,6 +158,16 @@ typedef struct {
 #define GRAVITY                     9.78f
 #define BMP390_POLL_DT				((1.000f)/(BMP390_POLL_RATE))
 #define ICM20948_MAG_POLL_DT		((1.000f)/(ICM20948_MAG_POLL_RATE))
+#define ROLL_C 						0
+#define PITCH_C 					1
+#define THROTTLE_C 					2
+#define YAW_C 						3
+#define LP_C 						4
+#define RP_C 						5
+#define LSS_C 						6
+#define LLS_C 						7
+#define RLS_C 						8
+#define RSS_C 						9
 
 //ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
@@ -492,8 +502,7 @@ uint16_t Time_delta = 0;
 /*--------------------
   RECIEVER CHANNEL VARIABLES
   --------------------*/
-uint16_t Pitch_channel = 0, Roll_channel = 0, Throttle_channel = 0, Yaw_channel = 0;
-uint16_t short_switch_left_channel = 0, long_switch_left_channel = 0, pot_left_channel = 0, pot_right_channel = 0, long_switch_right_channel = 0, short_switch_right_channel = 0;
+uint16_t Channel[14] = {0};
 
 /*--------------------
   IMU VARIABLES
@@ -1481,7 +1490,7 @@ void Check_IMU_Output(void){
 
 void Check_Receiver_Output(void){
 
-	while(Throttle_channel < THROTTLE_LOW || Throttle_channel > THROTTLE_HIGH || Yaw_channel < YAW_LOW){
+	while(Channel[THROTTLE_C] < THROTTLE_LOW || Channel[THROTTLE_C] > THROTTLE_HIGH || Channel[YAW_C] < YAW_LOW){
 
 		Set_LED_Colour(CYAN);
 		HAL_Delay(100);
@@ -1751,23 +1760,23 @@ int main(void)
 //	  time_in_sec += dt;
 //
 //	  if(time_in_sec >= 5 && time_in_sec <= 5.1){
-//		  Throttle_channel = 1000;
-//		  Yaw_channel = 1000;
+//		  Channel[THROTTLE_C] = 1000;
+//		  Channel[YAW_C] = 1000;
 //	  }
 //	  else if(time_in_sec >= 7 && time_in_sec <= 7.1){
-//		  Throttle_channel = 1000;
-//		  Yaw_channel = 1500;
+//		  Channel[THROTTLE_C] = 1000;
+//		  Channel[YAW_C] = 1500;
 //	  }
 //	  else{
-//		  //Throttle_channel = 1000;
-//		  Pitch_channel = 1500;
-//		  Roll_channel = 1500;
-//		  //Yaw_channel= 1500;
+//		  //Channel[THROTTLE_C] = 1000;
+//		  Channel[PITCH_C] = 1500;
+//		  Channel[ROLL_C] = 1500;
+//		  //Channel[YAW_C]= 1500;
 //	  }
 //
 //	  if(time_in_sec >= 20){
-//		  Throttle_channel = 1300;
-//		  long_switch_left_channel = 2000;
+//		  Channel[THROTTLE_C] = 1300;
+//		  Channel[LLS_C] = 2000;
 //	  }
 
 //	  if (magx_max < Magx){
@@ -1791,25 +1800,25 @@ int main(void)
 
 //	  uint8_t read = 0;
 //
-//	  if(!dtt && long_switch_right_channel > 1100){
+//	  if(!dtt && Channel[RLS] > 1100){
 //
 //		  dtt = 1;
 //		  read = Capture_Position(avg_acc);
 //	  }
 
-	  if (short_switch_right_channel < 1100 && short_switch_right_channel > 900){
+	  if (Channel[RSS_C] < 1100 && Channel[RSS_C] > 900){
 
-		  float data[15] = {Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Angle[PITCH], Acc[Y], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
+		  float data[15] = {Channel[ROLL_C], Channel[PITCH_C], Channel[THROTTLE_C], Channel[YAW_C], Channel[LP_C], Channel[RP_C], Channel[LLS_C], Channel[LSS_C], Channel[RLS_C], Channel[RSS_C], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
 		          send_packet();
 		      }
 	  }
-	  else if (short_switch_right_channel < 1600 && short_switch_right_channel > 1400){
+	  else if (Channel[RSS_C] < 1600 && Channel[RSS_C] > 1400){
 		  blackbox[head].Pitch_Gyro_data = (int16_t)(spare_var[0] * 100.0f);
 		  blackbox[head].Pitch_out = (int16_t)(spare_var[2] * 100.0f);
-		  blackbox[head].Pitch_prev = (int16_t)(Throttle_channel);
+		  blackbox[head].Pitch_prev = (int16_t)(Channel[THROTTLE_C]);
 		  head++;
 
 		  if (head >= (sizeof(blackbox)/sizeof(blackbox[0]) - 1)){
@@ -1819,7 +1828,7 @@ int main(void)
 		  }
 
 	  }
-	  else if (short_switch_right_channel < 2100 && short_switch_right_channel > 1900 && Start == 0 && head > 10){
+	  else if (Channel[RSS_C] < 2100 && Channel[RSS_C] > 1900 && Start == 0 && head > 10){
 		  bool blink = false;
 		  Set_LED_Colour(WHITE);
 
@@ -1852,13 +1861,13 @@ int main(void)
 	  a_up = World_Z_Accel(q, A) - Acc_Vertical_Cal;
 	  AltFilter_Update(&AltFilter, a_up, dt);
 
-	  if (Start == 0 && Yaw_channel < 1050 && Throttle_channel < THROTTLE_HIGH && Throttle_channel > THROTTLE_LOW){
+	  if (Start == 0 && Channel[YAW_C] < 1050 && Channel[THROTTLE_C] < THROTTLE_HIGH && Channel[THROTTLE_C] > THROTTLE_LOW){
 		  Start = 1;
 		  AltFilter_Init(&AltFilter, TAU, BMP_press, INITIAL_BIAS);
 		  Set_LED_Colour(BLUE);
 	  }
 
-	  if (Start == 1 && Yaw_channel < 1520 && Yaw_channel > 1480 && Throttle_channel < THROTTLE_HIGH){
+	  if (Start == 1 && Channel[YAW_C] < 1520 && Channel[YAW_C] > 1480 && Channel[THROTTLE_C] < THROTTLE_HIGH){
 		  Start = 2;
 
 		  Pitch_Rate_PID.mesurment_prev = 0;
@@ -1910,7 +1919,7 @@ int main(void)
 		  Set_LED_Colour(GREEN);
 	  }
 
-	  if (Yaw_channel > 1950 && Throttle_channel < 1050){
+	  if (Channel[YAW_C] > 1950 && Channel[THROTTLE_C] < 1050){
 		  Start = 0;
 		  Set_LED_Colour(YELLOW);
 		  Beep_Buzzer(OFF, 0);
@@ -1922,56 +1931,56 @@ int main(void)
 	  }
 
 	  if(Tune_roll_P){
-		  float pot_roll_P = (float)(pot_left_channel - 1000) / 1000.0f;
+		  float pot_roll_P = (float)(Channel[LP_C] - 1000) / 1000.0f;
 		  Roll_Rate_PID.kp = P_roll_min + pot_roll_P * (P_roll_max - P_roll_min);
 	  }
 	  if(Tune_roll_I){
-		  float pot_roll_I = (float)(pot_left_channel - 1000) / 1000.0f;
+		  float pot_roll_I = (float)(Channel[LP_C] - 1000) / 1000.0f;
 		  Roll_Rate_PID.ki = I_roll_min + pot_roll_I * (I_roll_max - I_roll_min);
 	  }
 	  if(Tune_roll_D){
-		  float pot_roll_D = (float)(pot_left_channel - 1000) / 1000.0f;
+		  float pot_roll_D = (float)(Channel[LP_C] - 1000) / 1000.0f;
 		  Roll_Rate_PID.kd = D_roll_min + pot_roll_D * (D_roll_max - D_roll_min);
 	  }
 
 	  if(Tune_pitch_P){
-		  float pot_pitch_P = (float)(pot_left_channel - 1000) / 1000.0f;
+		  float pot_pitch_P = (float)(Channel[LP_C] - 1000) / 1000.0f;
 		  Pitch_Rate_PID.kp = P_pitch_min + pot_pitch_P * (P_pitch_max - P_pitch_min);
 	  }
 	  if(Tune_pitch_I){
-		  float pot_pitch_I = (float)(pot_left_channel - 1000) / 1000.0f;
+		  float pot_pitch_I = (float)(Channel[LP_C] - 1000) / 1000.0f;
 		  Pitch_Rate_PID.ki = I_pitch_min + pot_pitch_I * (I_pitch_max - I_pitch_min);
 	  }
 	  if(Tune_pitch_D){
-		  float pot_pitch_D = (float)(pot_left_channel - 1000) / 1000.0f;
+		  float pot_pitch_D = (float)(Channel[LP_C] - 1000) / 1000.0f;
 		  Pitch_Rate_PID.kd = D_pitch_min + pot_pitch_D * (D_pitch_max - D_pitch_min);
 	  }
 	  if(Tune_pitch_acc_offset){
-		  float pot_pitch_acc_offset = (float)(pot_left_channel - 1000) / 1000.0f;
+		  float pot_pitch_acc_offset = (float)(Channel[LP_C] - 1000) / 1000.0f;
 		  Acc_pitch_offset = Acc_pitch_offset_min + pot_pitch_acc_offset * (Acc_pitch_offset_max - Acc_pitch_offset_min);
 	  }
 	  if(Tune_roll_acc_offset){
-		  float pot_roll_acc_offset = (float)(pot_right_channel - 1000) / 1000.0f;
+		  float pot_roll_acc_offset = (float)(Channel[RP_C] - 1000) / 1000.0f;
 		  Acc_roll_offset = Acc_roll_offset_min + pot_roll_acc_offset * (Acc_roll_offset_max - Acc_roll_offset_min);
 	  }
 
 	  bool acro_mode;
 	  bool altitude_hold;
 
-	  if(short_switch_left_channel <= 1500){
+	  if(Channel[LSS_C] <= 1500){
 		  acro_mode = false;
 	  }
 	  else{
 		  acro_mode = true;
 	  }
 
-	  if(long_switch_left_channel <= 1500){
+	  if(Channel[LLS_C] <= 1500){
 	      BMP390_Hold.Hold = false;
 	      altitude_hold = BMP390_Hold.Hold;
 	  }
 	  else{
 	      if(!BMP390_Hold.Hold && BMP_press > 0.0f){   // don't engage on an invalid reading
-	          BMP390_Hold.Hold_throttle = Throttle_channel;
+	          BMP390_Hold.Hold_throttle = Channel[THROTTLE_C];
 	          BMP390_Hold.Hold_alt = Pressure_To_Alt(BMP_press, AltFilter.p0);   // was BMP_temp, which stored temperature
 	          BMP390_Hold.Hold_vel = 0;
 	          Altitude_PID.mesurment_prev = BMP_press; // no D-term spike on the first call
@@ -1983,18 +1992,18 @@ int main(void)
 	  }
 
 	  Pitch_Offset = 0;
-	  if(Pitch_channel > (1500 + DEAD_BAND))Pitch_Offset = (Pitch_channel - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
-	  else if(Pitch_channel < (1500 - DEAD_BAND))Pitch_Offset = (Pitch_channel - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
+	  if(Channel[PITCH_C] > (1500 + DEAD_BAND))Pitch_Offset = (Channel[PITCH_C] - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
+	  else if(Channel[PITCH_C] < (1500 - DEAD_BAND))Pitch_Offset = (Channel[PITCH_C] - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
 
 	  Roll_Offset = 0;
-	  if(Roll_channel > (1500 + DEAD_BAND))Roll_Offset = (Roll_channel - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
-	  else if(Roll_channel < (1500 - DEAD_BAND))Roll_Offset = (Roll_channel - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
+	  if(Channel[ROLL_C] > (1500 + DEAD_BAND))Roll_Offset = (Channel[ROLL_C] - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
+	  else if(Channel[ROLL_C] < (1500 - DEAD_BAND))Roll_Offset = (Channel[ROLL_C] - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
 
-	  if(Throttle_channel < 1050) Yaw_Offset = 0;
+	  if(Channel[THROTTLE_C] < 1050) Yaw_Offset = 0;
 	  else{
 		  Yaw_Offset = 0;
-		  if(Yaw_channel > (1500 + DEAD_BAND))Yaw_Offset = (Yaw_channel - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
-		  else if(Yaw_channel < (1500 - DEAD_BAND))Yaw_Offset = (Yaw_channel - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
+		  if(Channel[YAW_C] > (1500 + DEAD_BAND))Yaw_Offset = (Channel[YAW_C] - (1500 + DEAD_BAND))*STICK_SENSITIVITY;
+		  else if(Channel[YAW_C] < (1500 - DEAD_BAND))Yaw_Offset = (Channel[YAW_C] - (1500 - DEAD_BAND))*STICK_SENSITIVITY;
 	  }
 
 	  float Pitch_desired, Roll_desired;
@@ -2015,10 +2024,10 @@ int main(void)
 		  Target_vel = update_pid(&Altitude_PID, BMP390_Hold.Hold_alt, AltFilter.alt);
 		  spare_var[1] = Target_vel;
 		  spare_var[2] = update_pid(&Velocity_PID, Target_vel, AltFilter.vel);
-		  Throttle_Out = Throttle_channel + spare_var[2];
+		  Throttle_Out = Channel[THROTTLE_C] + spare_var[2];
 	  }
 	  else{
-		  Throttle_Out = Throttle_channel;
+		  Throttle_Out = Channel[THROTTLE_C];
 	  }
 
 	  spare_var[0] = Throttle_Out;
@@ -2529,16 +2538,9 @@ void HAL_UART_RxHalfCpltCallback(UART_HandleTypeDef *huart)
 			}
 		}
 
-		Roll_channel     		   = ibus_buffer[(index + 3)  % 32] << 8 | ibus_buffer[(index + 2)  % 32];
-		Pitch_channel     		   = ibus_buffer[(index + 5)  % 32] << 8 | ibus_buffer[(index + 4)  % 32];
-		Throttle_channel  		   = ibus_buffer[(index + 7)  % 32] << 8 | ibus_buffer[(index + 6)  % 32];
-		Yaw_channel     		   = ibus_buffer[(index + 9)  % 32] << 8 | ibus_buffer[(index + 8)  % 32];
-		pot_left_channel 		   = ibus_buffer[(index + 11) % 32] << 8 | ibus_buffer[(index + 10) % 32];
-		pot_right_channel          = ibus_buffer[(index + 13) % 32] << 8 | ibus_buffer[(index + 12) % 32];
-		short_switch_left_channel  = ibus_buffer[(index + 15) % 32] << 8 | ibus_buffer[(index + 14) % 32];
-		long_switch_left_channel   = ibus_buffer[(index + 17) % 32] << 8 | ibus_buffer[(index + 16) % 32];
-		long_switch_right_channel  = ibus_buffer[(index + 19) % 32] << 8 | ibus_buffer[(index + 18) % 32];
-		short_switch_right_channel = ibus_buffer[(index + 21) % 32] << 8 | ibus_buffer[(index + 20) % 32];
+		for(int i = 0; i < 10; i++){
+			Channel[i] = ibus_buffer[(index + (i * 2) + 3) % 32] << 8 | ibus_buffer[(index + (i * 2) + 2)  % 32];
+		}
 
 		last_rx_ms = HAL_GetTick();
 	}
@@ -2556,16 +2558,9 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 			}
 		}
 
-		Roll_channel     		   = ibus_buffer[((index + 3)  % 32) + 32] << 8 | ibus_buffer[((index + 2)  % 32) + 32];
-		Pitch_channel    	 	   = ibus_buffer[((index + 5)  % 32) + 32] << 8 | ibus_buffer[((index + 4)  % 32) + 32];
-		Throttle_channel 		   = ibus_buffer[((index + 7)  % 32) + 32] << 8 | ibus_buffer[((index + 6)  % 32) + 32];
-		Yaw_channel     		   = ibus_buffer[((index + 9)  % 32) + 32] << 8 | ibus_buffer[((index + 8)  % 32) + 32];
-		pot_left_channel		   = ibus_buffer[((index + 11) % 32) + 32] << 8 | ibus_buffer[((index + 10) % 32) + 32];
-		pot_right_channel 		   = ibus_buffer[((index + 13) % 32) + 32] << 8 | ibus_buffer[((index + 12) % 32) + 32];
-		short_switch_left_channel  = ibus_buffer[((index + 15) % 32) + 32] << 8 | ibus_buffer[((index + 14) % 32) + 32];
-		long_switch_left_channel   = ibus_buffer[((index + 17) % 32) + 32] << 8 | ibus_buffer[((index + 16) % 32) + 32];
-		long_switch_right_channel  = ibus_buffer[((index + 19) % 32) + 32] << 8 | ibus_buffer[((index + 18) % 32) + 32];
-		short_switch_right_channel = ibus_buffer[((index + 21) % 32) + 32] << 8 | ibus_buffer[((index + 20) % 32) + 32];
+		for(int i = 0; i < 10; i++){
+			Channel[i] = ibus_buffer[((index + (i * 2) + 3)  % 32) + 32] << 8 | ibus_buffer[((index + (i * 2) + 2)  % 32) + 32];
+		}
 
 		last_rx_ms = HAL_GetTick();
 	}
