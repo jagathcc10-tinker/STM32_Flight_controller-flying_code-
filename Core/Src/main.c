@@ -459,7 +459,7 @@ uint8_t doonce = 0;
 uint16_t counter;
 static LogSamples blackbox[10000];
 uint32_t head = 0;
-uint32_t last_rx_ms = 0;
+volatile uint32_t last_rx_ms = 0;
 
 /*--------------------
   VOLTAGE VARIABLES
@@ -502,7 +502,7 @@ uint16_t Time_delta = 0;
 /*--------------------
   RECIEVER CHANNEL VARIABLES
   --------------------*/
-uint16_t Channel[14] = {0};
+volatile uint16_t Channel[14] = {0};
 
 /*--------------------
   IMU VARIABLES
@@ -625,6 +625,8 @@ void Rotate_IMU_Frame(float *rx);
 static uint8_t finish(uint8_t n);
 static void handle_poll(const uint8_t *p);
 void sens_irq(void);
+void Receiver_to_quaternion(float *ch, float *qr);
+void Multiply_quaternions(float *qa, float *qb, float *qx);
 
 /* USER CODE END PFP */
 
@@ -1235,13 +1237,13 @@ void Receive_IMU_Data(int16_t *data){
 
 	SPI_Read(ICM20948_CS_Pin, ICM20948_BANK_0, ICM20948_ACC_DATA, sizeof(Data_Array), Data_Array);
 
-	data[AX] = Data_Array[0] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[1];
+	data[AX] = -(Data_Array[0] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[1]);
 	data[AY] = Data_Array[2] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[3];
 	data[AZ] = Data_Array[4] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[5];
 
 	data[GX] = Data_Array[6]  << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[7];
-	data[GY] = Data_Array[8]  << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[9];
-	data[GZ] = Data_Array[10] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[11];
+	data[GY] = -(Data_Array[8]  << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[9]);
+	data[GZ] = -(Data_Array[10] << LOAD_HIGH_BYTE_BIT_SHIFT | Data_Array[11]);
 }
 
 static inline void Gyro_Calib_And_Convert_To_Deg(int16_t *imu, float *gyro){
@@ -1271,8 +1273,8 @@ static inline void Filter_Gyro_And_Get_Rate(float *gyro_rate, float *gyro){
 	float gz_notched = update_biquad(&Gyro_notch_yaw, gyro[Z]);
 
 	gyro_rate[ROLL]  = update_biquad(&Gyro_lowpass_roll, gx_notched);
-	gyro_rate[PITCH] = -update_biquad(&Gyro_lowpass_pitch, gy_notched);
-	gyro_rate[YAW]   = -update_biquad(&Gyro_lowpass_yaw, gz_notched);
+	gyro_rate[PITCH] = update_biquad(&Gyro_lowpass_pitch, gy_notched);
+	gyro_rate[YAW]   = update_biquad(&Gyro_lowpass_yaw, gz_notched);
 }
 
 static inline void Filter_Acc(float *acc){
@@ -1315,6 +1317,12 @@ static inline void Rotate_Quaternion_to_Drone_Frame(float *acc_angle){
     q[1] =  sr*cp;   // x
     q[2] =  cr*sp;   // y
     q[3] = -sr*sp;   // z
+
+    spare_var[3] = q[0];
+    spare_var[4] = q[1];
+	spare_var[5] = q[2];
+	spare_var[6] = q[3];
+
 }
 
 static inline void Acc_Gyro_Mahony_filter(float *acc, float *gyro){
@@ -1391,8 +1399,8 @@ static inline void Set_Quaternions(float *gyro, float time_delta){
 static inline void Get_IMU_Angle(float *angle){
 
     angle[ROLL]  = (atan2f(2*(q[0]*q[1] + q[2]*q[3]), 1 - 2*(q[1]*q[1] + q[2]*q[2]))) * RAD_TO_DEG;
-    angle[PITCH] = -(asinf(2.0f * (q[0]*q[2] - q[3]*q[1]))) * RAD_TO_DEG;
-    angle[YAW]   = -(atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
+    angle[PITCH] = (asinf(2.0f * (q[0]*q[2] - q[3]*q[1]))) * RAD_TO_DEG;
+    angle[YAW]   = (atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
 }
 
 // returns 1 on success
@@ -1587,6 +1595,29 @@ void sens_irq(void){
         if (tx_idx == tx_len) SU->CR1 &= ~USART_CR1_TXEIE;
     }
 }
+
+void Receiver_to_quaternion(float *ch, float *qr){
+
+	float cr = cosf(ch[ROLL]  * 0.5f);
+	float cp = cosf(ch[PITCH] * 0.5f);
+	float cy = cosf(ch[YAW]   * 0.5f);
+	float sr = sinf(ch[ROLL]  * 0.5f);
+	float sp = sinf(ch[PITCH] * 0.5f);
+	float sy = sinf(ch[YAW]   * 0.5f);
+
+	qr[0] = cr*cp*cy + sr*sp*sy;
+	qr[1] = sr*cp*cy - cr*sp*sy;
+	qr[2] = cr*sp*cy + sr*cp*sy;
+	qr[3] = cr*cp*sy - sr*sp*cy;
+}
+
+void Multiply_quaternions(float *qa, float *qb, float *qx){
+
+	qx[0] = qa[0]*qb[0] - qa[1]*qb[1] - qa[2]*qb[2] - qa[3]*qb[3];
+	qx[1] = qa[0]*qb[1] + qa[1]*qb[0] + qa[2]*qb[3] - qa[3]*qb[2];
+	qx[2] = qa[0]*qb[2] - qa[1]*qb[3] + qa[2]*qb[0] + qa[3]*qb[1];
+	qx[3] = qa[0]*qb[3] + qa[1]*qb[2] - qa[2]*qb[1] + qa[3]*qb[0];
+}
 /* USER CODE END 0 */
 
 /**
@@ -1712,6 +1743,9 @@ int main(void)
 	  static float Rate[3] = {0}, Acc_angle[2] = {0}, Angle[3] = {0};
 	  static float mag_dt = 0;
 	  static float bmp_dt = 0;
+	  static float Receiver_quaternion[4] = {0};
+	  static float Channel_angle_euler[3] = {0};
+	  static float q_error[4] = {0};
 //	  static float time_in_sec = 0;
 
 	  dt = Get_dt_since_last_call();
@@ -1808,7 +1842,7 @@ int main(void)
 
 	  if (Channel[RSS_C] < 1100 && Channel[RSS_C] > 900){
 
-		  float data[15] = {Channel[ROLL_C], Channel[PITCH_C], Channel[THROTTLE_C], Channel[YAW_C], Channel[LP_C], Channel[RP_C], Channel[LLS_C], Channel[LSS_C], Channel[RLS_C], Channel[RSS_C], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
+		  float data[15] = {q_error[0], q_error[1], q_error[2], q_error[3], Rate[PITCH], Rate[YAW], Channel[LLS_C], Channel[LSS_C], Channel[RLS_C], Channel[RSS_C], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -2007,6 +2041,21 @@ int main(void)
 	  }
 
 	  float Pitch_desired, Roll_desired;
+
+	  Channel_angle_euler[ROLL]  = (Roll_Offset*ANGLE_SENSITIVITY)  * DEG_TO_RAD;
+	  Channel_angle_euler[PITCH] = (Pitch_Offset*ANGLE_SENSITIVITY) * DEG_TO_RAD;
+	  Channel_angle_euler[YAW]   = (Yaw_Offset*ANGLE_SENSITIVITY)   * DEG_TO_RAD;
+
+	  Receiver_to_quaternion(Channel_angle_euler, Receiver_quaternion);
+
+	  float q_inverse[4] = {0};
+
+	  q_inverse[0] =  q[0];
+	  q_inverse[1] = -q[1];
+	  q_inverse[2] = -q[2];
+	  q_inverse[3] = -q[3];
+
+	  Multiply_quaternions(Receiver_quaternion, q_inverse, q_error);
 
 	  if(acro_mode){
 		  Pitch_desired = Pitch_Offset;
