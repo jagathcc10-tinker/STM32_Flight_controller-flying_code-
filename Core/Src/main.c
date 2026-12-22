@@ -168,6 +168,10 @@ typedef struct {
 #define LLS_C 						7
 #define RLS_C 						8
 #define RSS_C 						9
+#define WQ							0
+#define XQ							1
+#define YQ							2
+#define ZQ							3
 
 //ICM20948 register addresses
 #define ICM20948_WHO_AM_I       	0x00	//WHO am I register contains the I2C address of the ICM20948
@@ -627,6 +631,7 @@ static void handle_poll(const uint8_t *p);
 void sens_irq(void);
 void Receiver_to_quaternion(float *ch, float *qr);
 void Multiply_quaternions(float *qa, float *qb, float *qx);
+void Calculate_axial_error_in_degrees(float *qe, float *error);
 
 /* USER CODE END PFP */
 
@@ -1313,23 +1318,18 @@ static inline void Rotate_Quaternion_to_Drone_Frame(float *acc_angle){
     float cp = cosf(acc_angle[PITCH] * 0.5f);
     float sp = sinf(acc_angle[PITCH] * 0.5f);
 
-    q[0] =  cr*cp;   // w
-    q[1] =  sr*cp;   // x
-    q[2] =  cr*sp;   // y
-    q[3] = -sr*sp;   // z
-
-    spare_var[3] = q[0];
-    spare_var[4] = q[1];
-	spare_var[5] = q[2];
-	spare_var[6] = q[3];
+    q[WQ] =  cr*cp;   // w
+    q[XQ] =  sr*cp;   // x
+    q[YQ] =  cr*sp;   // y
+    q[ZQ] = -sr*sp;   // z
 
 }
 
 static inline void Acc_Gyro_Mahony_filter(float *acc, float *gyro){
 
-    float vx = 2*(q[1]*q[3] - q[0]*q[2]);
-    float vy = 2*(q[0]*q[1] + q[2]*q[3]);
-    float vz =    q[0]*q[0] - q[1]*q[1] - q[2]*q[2] + q[3]*q[3];
+    float vx = 2*(q[XQ]*q[ZQ] - q[WQ]*q[YQ]);
+    float vy = 2*(q[WQ]*q[XQ] + q[YQ]*q[3]);
+    float vz =    q[WQ]*q[WQ] - q[XQ]*q[XQ] - q[YQ]*q[YQ] + q[ZQ]*q[ZQ];
 
     float ex = ((acc[Y]*vz) - (acc[Z]*vy));
     float ey = ((acc[Z]*vx) - (acc[X]*vz));
@@ -1342,28 +1342,28 @@ static inline void Acc_Gyro_Mahony_filter(float *acc, float *gyro){
 
 static inline void Mag_Gyro_Mahony_filter(float *mag, float *gyro){
 
-    float hx = 2.0f * mag[X] * (0.5f - q[2]*q[2] - q[3]*q[3])
-             + 2.0f * mag[Y] * (q[1]*q[2] - q[0]*q[3])
-             + 2.0f * mag[Z] * (q[1]*q[3] + q[0]*q[2]);
+    float hx = 2.0f * mag[X] * (0.5f - q[YQ]*q[YQ] - q[3]*q[3])
+             + 2.0f * mag[Y] * (q[XQ]*q[YQ] - q[WQ]*q[3])
+             + 2.0f * mag[Z] * (q[XQ]*q[3] + q[WQ]*q[YQ]);
 
-    float hy = 2.0f * mag[X] * (q[1]*q[2] + q[0]*q[3])
-             + 2.0f * mag[Y] * (0.5f - q[1]*q[1] - q[3]*q[3])
-             + 2.0f * mag[Z] * (q[2]*q[3] - q[0]*q[1]);
+    float hy = 2.0f * mag[X] * (q[XQ]*q[YQ] + q[WQ]*q[3])
+             + 2.0f * mag[Y] * (0.5f - q[XQ]*q[XQ] - q[3]*q[3])
+             + 2.0f * mag[Z] * (q[2]*q[3] - q[WQ]*q[XQ]);
 
     float bx = sqrtf(hx*hx + hy*hy);
 
-    float bz = 2.0f * mag[X] * (q[1]*q[3] - q[0]*q[2])
-             + 2.0f * mag[Y] * (q[2]*q[3] + q[0]*q[1])
-             + 2.0f * mag[Z] * (0.5f - q[1]*q[1] - q[2]*q[2]);
+    float bz = 2.0f * mag[X] * (       q[XQ]*q[ZQ] - q[WQ]*q[YQ])
+             + 2.0f * mag[Y] * (       q[YQ]*q[ZQ] + q[WQ]*q[XQ])
+             + 2.0f * mag[Z] * (0.5f - q[XQ]*q[XQ] - q[YQ]*q[YQ]);
 
-    float wx = 2.0f * bx * (0.5f - q[2]*q[2] - q[3]*q[3])
-             + 2.0f * bz * (q[1]*q[3] - q[0]*q[2]);
+    float wx = 2.0f * bx * (0.5f - q[YQ]*q[YQ] - q[ZQ]*q[ZQ])
+             + 2.0f * bz * (       q[XQ]*q[ZQ] - q[WQ]*q[YQ]);
 
-    float wy = 2.0f * bx * (q[1]*q[2] - q[0]*q[3])
-             + 2.0f * bz * (q[0]*q[1] + q[2]*q[3]);
+    float wy = 2.0f * bx * (q[XQ]*q[YQ] - q[WQ]*q[ZQ])
+             + 2.0f * bz * (q[WQ]*q[XQ] + q[YQ]*q[ZQ]);
 
-    float wz = 2.0f * bx * (q[0]*q[2] + q[1]*q[3])
-             + 2.0f * bz * (0.5f - q[1]*q[1] - q[2]*q[2]);
+    float wz = 2.0f * bx * (       q[WQ]*q[YQ] + q[XQ]*q[ZQ])
+             + 2.0f * bz * (0.5f - q[XQ]*q[XQ] - q[YQ]*q[YQ]);
 
     float emx = (mag[Y]*wz - mag[Z]*wy);
     float emy = (mag[Z]*wx - mag[X]*wz);
@@ -1378,17 +1378,17 @@ static inline void Set_Quaternions(float *gyro, float time_delta){
 
     float half_dt = 0.5f * time_delta;
 
-    float qw = q[0];
-    float qx = q[1];
-    float qy = q[2];
-    float qz = q[3];
+    float qw = q[WQ];
+    float qx = q[XQ];
+    float qy = q[YQ];
+    float qz = q[ZQ];
 
-    q[0] += half_dt * (- qx*gyro[X] - qy*gyro[Y] - qz*gyro[Z]);
-    q[1] += half_dt * (  qw*gyro[X] + qy*gyro[Z] - qz*gyro[Y]);
-    q[2] += half_dt * (  qw*gyro[Y] + qz*gyro[X] - qx*gyro[Z]);
-    q[3] += half_dt * (  qw*gyro[Z] + qx*gyro[Y] - qy*gyro[X]);
+    q[WQ] += half_dt * (- qx*gyro[X] - qy*gyro[Y] - qz*gyro[Z]);
+    q[XQ] += half_dt * (  qw*gyro[X] + qy*gyro[Z] - qz*gyro[Y]);
+    q[YQ] += half_dt * (  qw*gyro[Y] + qz*gyro[X] - qx*gyro[Z]);
+    q[ZQ] += half_dt * (  qw*gyro[Z] + qx*gyro[Y] - qy*gyro[X]);
 
-    float norm2 = sqrtf(q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
+    float norm2 = sqrtf(q[WQ]*q[WQ] + q[XQ]*q[XQ] + q[YQ]*q[YQ] + q[ZQ]*q[ZQ]);
 
     q[0] /= norm2;
     q[1] /= norm2;
@@ -1398,9 +1398,9 @@ static inline void Set_Quaternions(float *gyro, float time_delta){
 
 static inline void Get_IMU_Angle(float *angle){
 
-    angle[ROLL]  = (atan2f(2*(q[0]*q[1] + q[2]*q[3]), 1 - 2*(q[1]*q[1] + q[2]*q[2]))) * RAD_TO_DEG;
-    angle[PITCH] = (asinf(2.0f * (q[0]*q[2] - q[3]*q[1]))) * RAD_TO_DEG;
-    angle[YAW]   = (atan2f(2*(q[0]*q[3] + q[1]*q[2]), 1 - 2*(q[2]*q[2] + q[3]*q[3]))) * RAD_TO_DEG;
+    angle[ROLL]  = (atan2f(2    * (q[WQ]*q[XQ] + q[YQ]*q[ZQ]), 1 - 2*(q[XQ]*q[XQ] + q[YQ]*q[YQ]))) * RAD_TO_DEG;
+    angle[PITCH] = (asinf (2.0f * (q[WQ]*q[YQ] - q[ZQ]*q[XQ])))                                    * RAD_TO_DEG;
+    angle[YAW]   = (atan2f(2    * (q[WQ]*q[ZQ] + q[XQ]*q[YQ]), 1 - 2*(q[YQ]*q[YQ] + q[ZQ]*q[ZQ]))) * RAD_TO_DEG;
 }
 
 // returns 1 on success
@@ -1444,9 +1444,9 @@ void Rotate_IMU_Frame(float *r){
 
 static float World_Z_Accel(const float q[4], const float a[3]){
 
-    float r20 = 2.0f * (q[1]*q[3] - q[0]*q[2]);
-    float r21 = 2.0f * (q[2]*q[3] + q[0]*q[1]);
-    float r22 = 1.0f - 2.0f * (q[1]*q[1] + q[2]*q[2]);
+    float r20 = 2.0f        * (q[XQ]*q[ZQ] - q[WQ]*q[YQ]);
+    float r21 = 2.0f        * (q[YQ]*q[ZQ] + q[WQ]*q[XQ]);
+    float r22 = 1.0f - 2.0f * (q[XQ]*q[XQ] + q[YQ]*q[YQ]);
     return r20*a[0] + r21*a[1] + r22*a[2];
 }
 
@@ -1605,18 +1605,28 @@ void Receiver_to_quaternion(float *ch, float *qr){
 	float sp = sinf(ch[PITCH] * 0.5f);
 	float sy = sinf(ch[YAW]   * 0.5f);
 
-	qr[0] = cr*cp*cy + sr*sp*sy;
-	qr[1] = sr*cp*cy - cr*sp*sy;
-	qr[2] = cr*sp*cy + sr*cp*sy;
-	qr[3] = cr*cp*sy - sr*sp*cy;
+	qr[WQ] = cr*cp*cy + sr*sp*sy;
+	qr[XQ] = sr*cp*cy - cr*sp*sy;
+	qr[YQ] = cr*sp*cy + sr*cp*sy;
+	qr[ZQ] = cr*cp*sy - sr*sp*cy;
 }
 
 void Multiply_quaternions(float *qa, float *qb, float *qx){
 
-	qx[0] = qa[0]*qb[0] - qa[1]*qb[1] - qa[2]*qb[2] - qa[3]*qb[3];
-	qx[1] = qa[0]*qb[1] + qa[1]*qb[0] + qa[2]*qb[3] - qa[3]*qb[2];
-	qx[2] = qa[0]*qb[2] - qa[1]*qb[3] + qa[2]*qb[0] + qa[3]*qb[1];
-	qx[3] = qa[0]*qb[3] + qa[1]*qb[2] - qa[2]*qb[1] + qa[3]*qb[0];
+	qx[WQ] = qa[WQ]*qb[WQ] - qa[XQ]*qb[XQ] - qa[YQ]*qb[YQ] - qa[ZQ]*qb[ZQ];
+	qx[XQ] = qa[WQ]*qb[XQ] + qa[XQ]*qb[WQ] + qa[YQ]*qb[ZQ] - qa[ZQ]*qb[YQ];
+	qx[YQ] = qa[WQ]*qb[YQ] - qa[XQ]*qb[ZQ] + qa[YQ]*qb[WQ] + qa[ZQ]*qb[XQ];
+	qx[ZQ] = qa[WQ]*qb[ZQ] + qa[XQ]*qb[YQ] - qa[YQ]*qb[XQ] + qa[ZQ]*qb[WQ];
+}
+
+void Calculate_axial_error_in_degrees(float *qe, float *error){
+
+	float v = sqrtf(qe[XQ]*qe[XQ] + qe[YQ]*qe[YQ] + qe[ZQ]*qe[ZQ]);
+	float theta = 2 * atan2f(v, qe[WQ]);
+
+	error[XQ] = (theta * (qe[XQ]/v)) * RAD_TO_DEG;
+	error[YQ] = (theta * (qe[YQ]/v)) * RAD_TO_DEG;
+	error[ZQ] = (theta * (qe[ZQ]/v)) * RAD_TO_DEG;
 }
 /* USER CODE END 0 */
 
@@ -1746,6 +1756,7 @@ int main(void)
 	  static float Receiver_quaternion[4] = {0};
 	  static float Channel_angle_euler[3] = {0};
 	  static float q_error[4] = {0};
+	  static float Error[4] = {0};
 //	  static float time_in_sec = 0;
 
 	  dt = Get_dt_since_last_call();
@@ -1842,7 +1853,7 @@ int main(void)
 
 	  if (Channel[RSS_C] < 1100 && Channel[RSS_C] > 900){
 
-		  float data[15] = {q_error[0], q_error[1], q_error[2], q_error[3], Rate[PITCH], Rate[YAW], Channel[LLS_C], Channel[LSS_C], Channel[RLS_C], Channel[RSS_C], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
+		  float data[15] = {spare_var[4], spare_var[3], q_error[YQ], q_error[ZQ], Rate[PITCH], Rate[YAW], AltFilter.alt, Channel[LSS_C], Channel[RLS_C], Channel[RSS_C], Acc[Z], Acc_Vertical_Cal, Yaw_Out};
 
 		  if (tx_ready) {
 		          prepare_packet(data);
@@ -2050,21 +2061,28 @@ int main(void)
 
 	  float q_inverse[4] = {0};
 
-	  q_inverse[0] =  q[0];
-	  q_inverse[1] = -q[1];
-	  q_inverse[2] = -q[2];
-	  q_inverse[3] = -q[3];
+	  q_inverse[WQ] =  q[WQ];
+	  q_inverse[XQ] = -q[XQ];
+	  q_inverse[YQ] = -q[YQ];
+	  q_inverse[ZQ] = -q[ZQ];
 
 	  Multiply_quaternions(Receiver_quaternion, q_inverse, q_error);
+
+	  if(q_error[WQ] < 0) for(int i = 0; i < 4; i++) q_error[i] = -q_error[i];
+
+	  Calculate_axial_error_in_degrees(q_error, Error);
 
 	  if(acro_mode){
 		  Pitch_desired = Pitch_Offset;
 		  Roll_desired = Roll_Offset;
 	  }
 	  else{
-		  Pitch_desired = update_pid(&Pitch_Angle_PID, (Pitch_Offset*ANGLE_SENSITIVITY), Angle[PITCH]);
-		  Roll_desired = update_pid(&Roll_Angle_PID, (Roll_Offset*ANGLE_SENSITIVITY), Angle[ROLL]);
+		  Pitch_desired = update_pid(&Pitch_Angle_PID, Error[YQ], 0);
+		  Roll_desired = update_pid(&Roll_Angle_PID, Error[XQ], 0);
 	  }
+
+	  spare_var[3] = Pitch_desired;
+	  spare_var[4] = Roll_desired;
 
 	  uint16_t Throttle_Out = 0;
 	  float Target_vel = 0;
@@ -2093,10 +2111,10 @@ int main(void)
 
 		  if(Throttle_Out > 1800) Throttle_Out = 1800;
 
-		  float esc1 = Throttle_Out + Pitch_Out + Roll_Out + Yaw_Out;
-		  float esc2 = Throttle_Out + Pitch_Out - Roll_Out - Yaw_Out;
-		  float esc3 = Throttle_Out - Pitch_Out - Roll_Out + Yaw_Out;
-		  float esc4 = Throttle_Out - Pitch_Out + Roll_Out - Yaw_Out;
+		  float esc1 = Throttle_Out + Pitch_Out + Roll_Out + Yaw_Out; //front left CCW
+		  float esc2 = Throttle_Out + Pitch_Out - Roll_Out - Yaw_Out; //front right CW
+		  float esc3 = Throttle_Out - Pitch_Out - Roll_Out + Yaw_Out; //rear left CW
+		  float esc4 = Throttle_Out - Pitch_Out + Roll_Out - Yaw_Out; //rear right CCW
 
 		  Com_Voltage = Com_Voltage * Voltage_comp_Alpha + Read_voltage() * (1 - Voltage_comp_Alpha);
 		  float correction_factor = voltage_max/Com_Voltage;
