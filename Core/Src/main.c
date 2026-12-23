@@ -447,7 +447,7 @@ const float Gyro_unit = (1.0f/65.5f);
 // Accelerometer offset angle in degrees
 const float Acc_roll_offset_min = -2.00f, Acc_pitch_offset_min = 0.00f;
 const float Acc_roll_offset_max = -6.00f, Acc_pitch_offset_max = 2.00f;
-float Acc_roll_offset = 0.00f, Acc_pitch_offset = 0.00f;
+float Acc_roll_offset = -3.80f, Acc_pitch_offset = 0.89f;
 const float Acc_offset[3] = {-38.1355f, -110.7465f, -4.2175f};
 const float Acc_scale[3] = {(GRAVITY/4095.3115f), (GRAVITY/4097.5555f), (GRAVITY/4109.9435f)};
 const float Acc_LSB_to_ms = (GRAVITY/4100.9368f); //0.00238245687
